@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:17
+    container_name: familyfinance-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: familyfinance
+      POSTGRES_PASSWORD: familyfinance
+      POSTGRES_DB: familyfinance
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:

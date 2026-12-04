@@ -1,0 +1,263 @@
+// Esquema de datos de FamilyFinance.
+// Fuente de verdad del modelo; ver FamilyFinance_documentacion_completa.md (sección 9).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Enumeraciones ─────────────
+
+enum FamilyRole {
+  PARENT
+  MEMBER
+}
+
+enum MembershipStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionScope {
+  INDIVIDUAL
+  SHARED
+}
+
+enum PermissionStatus {
+  PENDING
+  APPROVED
+  DENIED
+  REVOKED
+}
+
+enum DeletionRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+// ───────────── Usuarios y familias ─────────────
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Un usuario pertenece como máximo a una familia (decisión de la v1).
+  membership FamilyMember?
+
+  createdTransactions Transaction[]           @relation("TransactionCreator")
+  ownedTransactions   Transaction[]           @relation("TransactionOwner")
+  allocations         TransactionAllocation[]
+
+  permissionsAsOwner      AccessPermission[] @relation("PermissionOwner")
+  permissionsAsGrantee    AccessPermission[] @relation("PermissionGrantee")
+  permissionsAsAuthorizer AccessPermission[] @relation("PermissionAuthorizer")
+  permissionsRequested    AccessPermission[] @relation("PermissionRequester")
+
+  deletionRequestsMade     TransactionDeletionRequest[] @relation("DeletionRequester")
+  deletionRequestsReviewed TransactionDeletionRequest[] @relation("DeletionReviewer")
+
+  invitationsSent Invitation[] @relation("InvitationSender")
+  auditLogs       AuditLog[]
+}
+
+model Family {
+  id        String   @id @default(cuid())
+  name      String
+  currency  String   @default("USD")
+  timezone  String   @default("America/Panama")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members      FamilyMember[]
+  categories   Category[]
+  transactions Transaction[]
+  permissions  AccessPermission[]
+  invitations  Invitation[]
+  auditLogs    AuditLog[]
+}
+
+model FamilyMember {
+  id        String           @id @default(cuid())
+  familyId  String
+  userId    String           @unique
+  role      FamilyRole       @default(MEMBER)
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([familyId, userId])
+  @@index([familyId, status])
+}
+
+model Invitation {
+  id          String           @id @default(cuid())
+  familyId    String
+  email       String
+  role        FamilyRole       @default(MEMBER)
+  // Código corto que el padre puede compartir si el correo no llega.
+  code        String           @unique
+  status      InvitationStatus @default(PENDING)
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  family    Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("InvitationSender", fields: [invitedById], references: [id])
+
+  @@index([familyId, status])
+  @@index([email])
+}
+
+// ───────────── Movimientos ─────────────
+
+model Category {
+  id        String          @id @default(cuid())
+  familyId  String
+  name      String
+  type      TransactionType
+  color     String?
+  createdAt DateTime        @default(now())
+
+  family       Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@unique([familyId, name, type])
+}
+
+model Transaction {
+  id              String           @id @default(cuid())
+  familyId        String
+  createdById     String
+  // Obligatorio si scope = INDIVIDUAL; nulo si scope = SHARED.
+  ownerUserId     String?
+  categoryId      String?
+  type            TransactionType
+  scope           TransactionScope
+  // Importe monetario con precisión decimal (nunca Float).
+  amount          Decimal          @db.Decimal(12, 2)
+  description     String?
+  // Fecha del movimiento (la que usa el calendario).
+  transactionDate DateTime         @db.Date
+  // Cuándo se registró en el sistema.
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  // Eliminación lógica.
+  deletedAt       DateTime?
+
+  family    Family    @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy User      @relation("TransactionCreator", fields: [createdById], references: [id])
+  owner     User?     @relation("TransactionOwner", fields: [ownerUserId], references: [id])
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  allocations      TransactionAllocation[]
+  deletionRequests TransactionDeletionRequest[]
+
+  @@index([familyId, transactionDate])
+  @@index([familyId, ownerUserId])
+}
+
+model TransactionAllocation {
+  id            String  @id @default(cuid())
+  transactionId String
+  userId        String
+  amount        Decimal @db.Decimal(12, 2)
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id])
+
+  // Un integrante solo puede aparecer una vez por movimiento.
+  @@unique([transactionId, userId])
+}
+
+// ───────────── Permisos y aprobaciones ─────────────
+
+model AccessPermission {
+  id               String           @id @default(cuid())
+  familyId         String
+  // Dueño de los datos individuales.
+  ownerUserId      String
+  // Quien obtiene acceso.
+  granteeUserId    String
+  // Quien pidió el permiso (puede ser el propio grantee).
+  requestedById    String
+  // Propietario o padre activo que decidió.
+  authorizedById   String?
+  status           PermissionStatus @default(PENDING)
+  canViewMovements Boolean          @default(true)
+  canViewReports   Boolean          @default(true)
+  expiresAt        DateTime?
+  decidedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  family       Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  owner        User   @relation("PermissionOwner", fields: [ownerUserId], references: [id])
+  grantee      User   @relation("PermissionGrantee", fields: [granteeUserId], references: [id])
+  requestedBy  User   @relation("PermissionRequester", fields: [requestedById], references: [id])
+  authorizedBy User?  @relation("PermissionAuthorizer", fields: [authorizedById], references: [id])
+
+  @@index([familyId, ownerUserId, granteeUserId, status])
+}
+
+model TransactionDeletionRequest {
+  id            String                @id @default(cuid())
+  transactionId String
+  requestedById String
+  reason        String?
+  status        DeletionRequestStatus @default(PENDING)
+  reviewedById  String?
+  reviewedAt    DateTime?
+  createdAt     DateTime              @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  requestedBy User        @relation("DeletionRequester", fields: [requestedById], references: [id])
+  reviewedBy  User?       @relation("DeletionReviewer", fields: [reviewedById], references: [id])
+
+  @@index([transactionId, status])
+}
+
+// ───────────── Auditoría ─────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  familyId   String?
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String?
+  // Detalles no sensibles (valores anteriores/nuevos, motivo, etc.).
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  family Family? @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  actor  User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([familyId, createdAt])
+}

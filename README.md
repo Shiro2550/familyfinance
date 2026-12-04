@@ -1,36 +1,61 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FamilyFinance
 
-## Getting Started
+Aplicación web de contabilidad familiar (proyecto final de Tópicos Especiales 2).
+Documento de diseño: `../FamilyFinance_documentacion_completa.md`.
 
-First, run the development server:
+Todo el stack es gratuito: Next.js 16, React 19, TypeScript, Tailwind CSS 4,
+Prisma 7, PostgreSQL 17 (Docker), Zod, jose y bcryptjs.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Requisitos
+
+- Node.js 22 o superior
+- Docker Desktop (abierto)
+
+## Cómo arrancarlo
+
+```powershell
+cd familyfinance
+npm install
+copy .env.example .env   # luego rellena SESSION_SECRET
+npm run db:up            # levanta PostgreSQL en Docker (puerto 5433)
+npm run db:migrate       # crea las tablas
+npm run dev              # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Para ver la base de datos en el navegador: `npm run db:studio`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Cuenta de prueba (solo desarrollo local)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Correo: `ana@prueba.test`
+- Contraseña: `Prueba1234`
 
-## Learn More
+## Estructura
 
-To learn more about Next.js, take a look at the following resources:
+```text
+prisma/
+  schema.prisma          Modelo de datos (fuente de verdad)
+  migrations/            Migraciones SQL (incluye restricciones CHECK)
+src/
+  proxy.ts               Redirecciones según haya sesión (antes "middleware")
+  app/
+    (auth)/login         Inicio de sesión
+    (auth)/registro      Registro
+    panel/               Panel principal (protegido)
+    actions/auth.ts      Server Actions: registro, login, logout
+  components/            Componentes de interfaz
+  lib/
+    prisma.ts            Cliente de base de datos
+    session.ts           Sesión cifrada en cookie HttpOnly (JWT HS256)
+    dal.ts               Capa de acceso: obtiene el usuario actual en el servidor
+    validations/         Esquemas Zod
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Progreso
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [x] Fase 1 — Fundamentos: proyecto, base de datos, esquema completo, registro e inicio de sesión
+- [ ] Fase 2 — Familias, integrantes e invitaciones (correo con Gmail + código)
+- [ ] Fase 3 — Movimientos, categorías y distribución
+- [ ] Fase 4 — Consolidación y calendario
+- [ ] Fase 5 — Permisos y aprobaciones de eliminación
+- [ ] Fase 6 — Reportes, gráficas y pruebas
+- [ ] Fase 7 — Publicación gratuita en Vercel + Neon
