@@ -26,9 +26,10 @@ export const getCurrentUser = cache(async () => {
       email: true,
       membership: {
         select: {
+          id: true,
           role: true,
           status: true,
-          family: { select: { id: true, name: true } },
+          family: { select: { id: true, name: true, currency: true, timezone: true } },
         },
       },
     },
@@ -37,3 +38,27 @@ export const getCurrentUser = cache(async () => {
   if (!user) redirect("/login");
   return user;
 });
+
+export class AccessError extends Error {}
+
+/**
+ * Devuelve el usuario y su membresía ACTIVA. Lanza AccessError si
+ * no pertenece a una familia o su acceso está desactivado.
+ * Usar en Server Actions (las páginas usan getCurrentUser + redirect).
+ */
+export async function requireActiveMember() {
+  const user = await getCurrentUser();
+  const m = user.membership;
+  if (!m) throw new AccessError("No perteneces a ninguna familia.");
+  if (m.status !== "ACTIVE") throw new AccessError("Tu acceso a la familia está desactivado.");
+  return { user, membership: m, familyId: m.family.id };
+}
+
+/** Igual que requireActiveMember, pero además exige rol de padre/madre. */
+export async function requireParent() {
+  const ctx = await requireActiveMember();
+  if (ctx.membership.role !== "PARENT") {
+    throw new AccessError("Solo un padre o madre de la familia puede hacer esto.");
+  }
+  return ctx;
+}

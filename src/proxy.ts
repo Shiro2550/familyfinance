@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { safeNext } from "@/lib/safe-next";
 
 // Comprobación optimista: solo redirige según exista una sesión válida.
 // La autorización real se hace en el servidor (src/lib/dal.ts).
@@ -27,7 +28,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (AUTH_PAGES.includes(pathname) && loggedIn) {
-    return NextResponse.redirect(new URL("/panel", request.url));
+    const next = safeNext(request.nextUrl.searchParams.get("next"));
+    return NextResponse.redirect(new URL(next, request.url));
   }
   return NextResponse.next();
 }

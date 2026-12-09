@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSession, deleteSession } from "@/lib/session";
 import { loginSchema, signupSchema, type AuthFormState } from "@/lib/validations/auth";
+import { safeNext } from "@/lib/safe-next";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -43,7 +44,7 @@ export async function signup(_state: AuthFormState, formData: FormData): Promise
   });
 
   await createSession(user.id);
-  redirect("/panel");
+  redirect(safeNext(formData.get("next")));
 }
 
 export async function login(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -69,7 +70,7 @@ export async function login(_state: AuthFormState, formData: FormData): Promise<
   }
 
   await createSession(user.id);
-  redirect("/panel");
+  redirect(safeNext(formData.get("next")));
 }
 
 export async function logout() {

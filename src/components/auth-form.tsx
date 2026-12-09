@@ -7,14 +7,16 @@ import type { AuthFormState } from "@/lib/validations/auth";
 type Props = {
   mode: "login" | "signup";
   action: (state: AuthFormState, formData: FormData) => Promise<AuthFormState>;
+  next?: string;
 };
 
-export function AuthForm({ mode, action }: Props) {
+export function AuthForm({ mode, action, next }: Props) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const isSignup = mode === "signup";
 
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
+      {next && <input type="hidden" name="next" value={next} />}
       {isSignup && (
         <Field
           label="Nombre"
@@ -58,7 +60,7 @@ export function AuthForm({ mode, action }: Props) {
       <p className="text-center text-sm text-zinc-600">
         {isSignup ? "¿Ya tienes cuenta? " : "¿No tienes cuenta? "}
         <Link
-          href={isSignup ? "/login" : "/registro"}
+          href={`${isSignup ? "/login" : "/registro"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
           className="font-medium text-emerald-700 hover:underline"
         >
           {isSignup ? "Inicia sesión" : "Regístrate"}
