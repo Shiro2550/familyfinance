@@ -21,6 +21,7 @@ export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
                 <NavLink href="/panel">Inicio</NavLink>
                 <NavLink href="/panel/movimientos">Movimientos</NavLink>
                 <NavLink href="/panel/calendario">Calendario</NavLink>
+                <NavLink href="/panel/reportes">Reportes</NavLink>
                 <NavLink href="/panel/categorias">Categorías</NavLink>
                 <NavLink href="/panel/solicitudes">
                   Solicitudes

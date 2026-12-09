@@ -261,3 +261,17 @@ model AuditLog {
 
   @@index([familyId, createdAt])
 }
+
+// Intentos de inicio de sesión, para limitar ataques de fuerza bruta.
+// Se guarda en la base de datos (no en memoria) para que funcione igual
+// en Vercel, donde cada petición puede ir a una instancia distinta.
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  email     String
+  ip        String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ip, createdAt])
+}

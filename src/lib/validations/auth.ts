@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const signupSchema = z.object({
   name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres.").max(80),
-  email: z.email("Correo electrónico no válido.").trim().toLowerCase(),
+  email: z.string().trim().toLowerCase().pipe(z.email("Correo electrónico no válido.")),
   password: z
     .string()
     .min(8, "La contraseña debe tener al menos 8 caracteres.")
@@ -12,7 +12,7 @@ export const signupSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.email("Correo electrónico no válido.").trim().toLowerCase(),
+  email: z.string().trim().toLowerCase().pipe(z.email("Correo electrónico no válido.")),
   password: z.string().min(1, "Escribe tu contraseña."),
 });
 

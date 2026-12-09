@@ -18,7 +18,7 @@ export const joinFamilySchema = z.object({
 });
 
 export const inviteSchema = z.object({
-  email: z.email("Correo electrónico no válido.").trim().toLowerCase(),
+  email: z.string().trim().toLowerCase().pipe(z.email("Correo electrónico no válido.")),
   role: z.enum(["PARENT", "MEMBER"], "Rol no válido."),
 });
 

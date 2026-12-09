@@ -1,0 +1,134 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import { dateToInput, monthRange, shiftMonth, toCents } from "@/lib/money";
+import { prisma } from "@/lib/prisma";
+import { getViewableOwnerIds } from "@/services/permissions";
+
+// Reportes (RF-13). Mismas reglas de privacidad que el resto de la app:
+// - "familia": la evolución mensual suma todo (como el resumen del inicio),
+//   pero el desglose por categoría usa SOLO compartidos, para no revelar en
+//   qué gasta cada integrante en privado.
+// - "mio": mis movimientos privados.
+// - otra persona: sus movimientos privados, solo con permiso vigente de
+//   consulta de REPORTES (canViewReports), validado aquí en el servidor.
+
+export type ReportSubject =
+  | { kind: "family" }
+  | { kind: "owner"; ownerUserId: string; name: string; isMe: boolean };
+
+export async function resolveSubject(
+  familyId: string,
+  user: { id: string; name: string },
+  vista: string | undefined,
+): Promise<ReportSubject | null> {
+  if (!vista || vista === "familia") return { kind: "family" };
+  if (vista === "mio") return { kind: "owner", ownerUserId: user.id, name: user.name, isMe: true };
+  const allowed = await getViewableOwnerIds(familyId, user.id, "reports");
+  if (!allowed.includes(vista)) return null;
+  const owner = await prisma.user.findUnique({ where: { id: vista }, select: { name: true } });
+  return owner ? { kind: "owner", ownerUserId: vista, name: owner.name, isMe: false } : null;
+}
+
+/** Personas cuyos reportes puede ver el usuario (además de los suyos). */
+export async function getReportableOwners(familyId: string, userId: string) {
+  const ids = await getViewableOwnerIds(familyId, userId, "reports");
+  if (ids.length === 0) return [];
+  return prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+}
+
+function baseWhere(familyId: string, s: ReportSubject): Prisma.TransactionWhereInput {
+  return s.kind === "family"
+    ? { familyId, deletedAt: null }
+    : { familyId, deletedAt: null, scope: "INDIVIDUAL", ownerUserId: s.ownerUserId };
+}
+
+function categoryWhere(familyId: string, s: ReportSubject): Prisma.TransactionWhereInput {
+  return s.kind === "family" ? { familyId, deletedAt: null, scope: "SHARED" } : baseWhere(familyId, s);
+}
+
+export type MonthPoint = { month: string; incomeCents: number; expenseCents: number; balanceCents: number };
+
+/** Ingresos y gastos de los últimos `months` meses terminando en `lastMonth`. */
+export async function getMonthlyTrend(familyId: string, s: ReportSubject, lastMonth: string, months = 6) {
+  const list = Array.from({ length: months }, (_, i) => shiftMonth(lastMonth, i - months + 1));
+  const start = monthRange(list[0]).start;
+  const end = monthRange(lastMonth).end;
+  const rows = await prisma.transaction.findMany({
+    where: { ...baseWhere(familyId, s), transactionDate: { gte: start, lt: end } },
+    select: { type: true, amount: true, transactionDate: true },
+  });
+  const byMonth = new Map<string, MonthPoint>(
+    list.map((m) => [m, { month: m, incomeCents: 0, expenseCents: 0, balanceCents: 0 }]),
+  );
+  for (const r of rows) {
+    const p = byMonth.get(dateToInput(r.transactionDate).slice(0, 7));
+    if (!p) continue;
+    if (r.type === "INCOME") p.incomeCents += toCents(r.amount);
+    else p.expenseCents += toCents(r.amount);
+  }
+  for (const p of byMonth.values()) p.balanceCents = p.incomeCents - p.expenseCents;
+  return list.map((m) => byMonth.get(m)!);
+}
+
+export type CategoryRow = { name: string; cents: number; share: number };
+
+/** Gastos o ingresos del mes agrupados por categoría, de mayor a menor. */
+export async function getByCategory(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+  const { start, end } = monthRange(month);
+  const groups = await prisma.transaction.groupBy({
+    by: ["categoryId"],
+    where: { ...categoryWhere(familyId, s), type, transactionDate: { gte: start, lt: end } },
+    _sum: { amount: true },
+  });
+  const ids = groups.map((g) => g.categoryId).filter((id): id is string => id !== null);
+  const names = new Map(
+    (await prisma.category.findMany({ where: { id: { in: ids }, familyId }, select: { id: true, name: true } })).map(
+      (c) => [c.id, c.name],
+    ),
+  );
+  const rows = groups.map((g) => ({
+    name: g.categoryId ? (names.get(g.categoryId) ?? "Sin categoría") : "Sin categoría",
+    cents: g._sum.amount ? toCents(g._sum.amount) : 0,
+  }));
+  return withShares(rows);
+}
+
+/** Cuánto le toca a cada integrante de los gastos compartidos repartidos del mes. */
+export async function getAllocationShares(familyId: string, month: string) {
+  const { start, end } = monthRange(month);
+  const [groups, unallocated] = await Promise.all([
+    prisma.transactionAllocation.groupBy({
+      by: ["userId"],
+      where: { transaction: { familyId, deletedAt: null, scope: "SHARED", type: "EXPENSE", transactionDate: { gte: start, lt: end } } },
+      _sum: { amount: true },
+    }),
+    prisma.transaction.aggregate({
+      where: {
+        familyId,
+        deletedAt: null,
+        scope: "SHARED",
+        type: "EXPENSE",
+        transactionDate: { gte: start, lt: end },
+        allocations: { none: {} },
+      },
+      _sum: { amount: true },
+    }),
+  ]);
+  const users = new Map(
+    (await prisma.user.findMany({ where: { id: { in: groups.map((g) => g.userId) } }, select: { id: true, name: true } })).map(
+      (u) => [u.id, u.name],
+    ),
+  );
+  const rows = groups.map((g) => ({ name: users.get(g.userId) ?? "—", cents: g._sum.amount ? toCents(g._sum.amount) : 0 }));
+  const sinRepartir = unallocated._sum.amount ? toCents(unallocated._sum.amount) : 0;
+  if (sinRepartir > 0) rows.push({ name: "Sin repartir", cents: sinRepartir });
+  return withShares(rows);
+}
+
+export function withShares(rows: { name: string; cents: number }[]): CategoryRow[] {
+  const total = rows.reduce((s, r) => s + r.cents, 0);
+  return rows
+    .filter((r) => r.cents > 0)
+    .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name, "es"))
+    .map((r) => ({ ...r, share: total ? r.cents / total : 0 }));
+}

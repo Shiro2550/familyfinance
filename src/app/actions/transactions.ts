@@ -6,7 +6,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { AccessError, requireActiveMember } from "@/lib/dal";
-import { centsToDecimalString, dateFromInput, dateToInput, parseCents, toCents } from "@/lib/money";
+import { type Allocation, parseAllocations } from "@/lib/allocations";
+import { centsToDecimalString, dateFromInput, dateToInput, toCents } from "@/lib/money";
 import { canEditTransaction } from "@/services/transactions";
 import {
   transactionSchema,
@@ -14,7 +15,6 @@ import {
   type TransactionFormValues,
 } from "@/lib/validations/transaction";
 
-type Allocation = { userId: string; cents: number };
 
 function readValues(formData: FormData): TransactionFormValues {
   const allocations: Record<string, string> = {};
@@ -61,24 +61,9 @@ async function validate(values: TransactionFormValues, familyId: string) {
   // El reparto solo existe en movimientos compartidos y es opcional.
   let allocations: Allocation[] = [];
   if (data.scope === "SHARED" && data.distribute) {
-    for (const [userId, raw] of Object.entries(values.allocations)) {
-      if (!raw.trim()) continue;
-      const cents = parseCents(raw);
-      if (cents === null) return fail("allocations", "Hay un importe del reparto que no es válido.");
-      if (cents === 0) continue;
-      allocations.push({ userId, cents });
-    }
-    if (allocations.length === 0) return fail("allocations", "Escribe cuánto le corresponde a cada integrante.");
-
-    const sum = allocations.reduce((s, a) => s + a.cents, 0);
-    if (sum !== data.amount) {
-      const diff = data.amount - sum;
-      return fail(
-        "allocations",
-        `El reparto suma ${centsToDecimalString(sum)} y el total es ${centsToDecimalString(data.amount)} ` +
-          `(${diff > 0 ? "faltan" : "sobran"} ${centsToDecimalString(Math.abs(diff))}).`,
-      );
-    }
+    const parsedAlloc = parseAllocations(values.allocations, data.amount);
+    if (!parsedAlloc.ok) return fail("allocations", parsedAlloc.error);
+    allocations = parsedAlloc.allocations;
 
     const validMembers = await prisma.familyMember.count({
       where: { familyId, userId: { in: allocations.map((a) => a.userId) } },

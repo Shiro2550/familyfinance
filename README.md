@@ -24,6 +24,42 @@ npm run dev              # http://localhost:3000
 
 Para ver la base de datos en el navegador: `npm run db:studio`.
 
+## Pruebas
+
+```bash
+npm test                 # 51 pruebas (unitarias + integración)
+```
+
+- **Unitarias** (`tests/unit/`): dinero en centavos, reparto exacto, reglas de
+  permisos y de eliminación, redirecciones seguras y límite de intentos.
+- **Integración** (`tests/integration/`): usan una base de datos aparte,
+  `familyfinance_test`, que se crea y migra sola (Docker debe estar encendido).
+  Nunca tocan tus datos de desarrollo. Cubren el consolidado sin duplicar repartos,
+  la privacidad entre integrantes, el aislamiento entre familias, permisos
+  caducados/revocados y las restricciones de la base de datos.
+
+## Copias de seguridad
+
+```bash
+npm run db:backup                 # crea backups/familyfinance-<fecha>.dump
+npm run db:backup -- --verificar  # además la restaura en una base aparte y compara
+```
+
+Para restaurar una copia sobre la base real (¡reemplaza los datos actuales!):
+`docker exec -i familyfinance-db pg_restore -U familyfinance -d familyfinance --clean --no-owner < backups/<archivo>.dump`.
+La carpeta `backups/` no se sube a git.
+
+## Seguridad
+
+- Contraseñas con bcrypt (12 rondas); sesión en cookie `HttpOnly`, `SameSite=Lax`
+  y `Secure` en producción.
+- **Límite de intentos:** 5 fallos por cuenta o 20 por IP en 15 minutos bloquean
+  el inicio de sesión temporalmente (se guarda en la base de datos, así funciona en Vercel).
+- Cada acción valida en el servidor la sesión, la familia y los permisos; nunca se
+  confía en los IDs que envía el navegador.
+- Cabeceras de seguridad (`X-Frame-Options`, `nosniff`, `Referrer-Policy`…).
+- Los secretos viven en `.env`, que no se sube a git.
+
 ## Cuentas de prueba (solo desarrollo local)
 
 Ambas con la contraseña `Prueba1234`, en la familia "Familia Prueba":
@@ -59,6 +95,10 @@ y lo comparte por WhatsApp.
   balances y calendario, pero queda en el historial. Si el único padre activo es
   quien la pide, decide el propietario del movimiento.
 - **Historial** (solo padres): registro de acciones, sin importes de movimientos privados.
+- **Reportes:** evolución de 6 meses (Recharts), gastos e ingresos por categoría y
+  reparto de los compartidos. La vista "Familia" suma todo en la evolución, pero los
+  desgloses usan solo compartidos para no revelar gastos privados. Para ver los
+  reportes de otra persona hace falta su permiso de reportes.
 
 ## Estructura
 
@@ -84,6 +124,7 @@ src/
     panel/privacidad/    Permisos: solicitar, conceder, aprobar, revocar
     panel/solicitudes/   Solicitudes de eliminación y su revisión
     panel/historial/     Auditoría (solo padres)
+    panel/reportes/      Reportes y gráficas (Recharts)
   components/            Componentes de interfaz
   lib/
     prisma.ts            Cliente de base de datos
@@ -98,6 +139,13 @@ src/
     consolidation.ts     Balance familiar: ingresos − gastos, sin duplicar repartos
     permissions.ts       Permisos de consulta de movimientos privados
     deletions.ts         Reglas de solicitud y aprobación de eliminaciones
+    reports.ts           Datos de los reportes, con las reglas de privacidad
+    login-attempts.ts    Límite de intentos de inicio de sesión
+tests/
+  unit/                  Pruebas de reglas puras
+  integration/           Pruebas contra una base de datos de pruebas
+scripts/
+  db-backup.mjs          Copia de seguridad y prueba de restauración
 ```
 
 ## Progreso
@@ -107,5 +155,5 @@ src/
 - [x] Fase 3 — Movimientos, categorías y distribución
 - [x] Fase 4 — Consolidación y calendario
 - [x] Fase 5 — Permisos y aprobaciones de eliminación
-- [ ] Fase 6 — Reportes, gráficas y pruebas
+- [x] Fase 6 — Reportes, gráficas y pruebas
 - [ ] Fase 7 — Publicación gratuita en Vercel + Neon
