@@ -100,6 +100,40 @@ y lo comparte por WhatsApp.
   desgloses usan solo compartidos para no revelar gastos privados. Para ver los
   reportes de otra persona hace falta su permiso de reportes.
 
+## Publicar gratis (Vercel + Neon)
+
+Ambos tienen plan gratuito sin tarjeta: **Neon** (PostgreSQL, 0.5 GB) y
+**Vercel Hobby** (uso personal o escolar, no comercial).
+
+1. **GitHub:** sube este repositorio (privado) a tu cuenta.
+2. **Neon** — https://neon.tech → regístrate con GitHub → *New project*:
+   - Nombre: `familyfinance` · Postgres 17 · región **AWS US East 1 (N. Virginia)**.
+   - En *Connect* copia dos direcciones:
+     - con *Connection pooling* activado (el host lleva `-pooler`) → será `DATABASE_URL`;
+     - con *Connection pooling* desactivado → será `DIRECT_URL`.
+3. **Vercel** — https://vercel.com → regístrate con GitHub (plan *Hobby*) →
+   *Add New… → Project* → importa `familyfinance`. Antes de *Deploy*, en
+   *Environment Variables* añade:
+
+   | Variable | Valor |
+   |---|---|
+   | `DATABASE_URL` | la dirección *pooled* de Neon |
+   | `DIRECT_URL` | la dirección directa de Neon |
+   | `SESSION_SECRET` | una clave **nueva** (no la de tu `.env`): `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+   | `GMAIL_USER` | el correo del proyecto |
+   | `GMAIL_APP_PASSWORD` | la contraseña de aplicación de Google |
+
+4. Pulsa **Deploy**. El comando de compilación (`vercel.json` → `npm run vercel-build`)
+   crea las tablas en Neon con `prisma migrate deploy` y compila la app.
+5. Abre la dirección `https://<proyecto>.vercel.app`, regístrate y crea tu familia.
+   Las invitaciones por correo ya llevan la dirección pública, así que funcionan
+   desde el celular.
+
+Cada `git push` a `master` vuelve a publicar la app automáticamente. La base de
+datos de producción empieza vacía (las cuentas de prueba son solo locales).
+Neon guarda un historial de cambios que permite restaurar la base a un momento
+anterior (en el plan gratuito, las últimas horas).
+
 ## Estructura
 
 ```text
@@ -156,4 +190,4 @@ scripts/
 - [x] Fase 4 — Consolidación y calendario
 - [x] Fase 5 — Permisos y aprobaciones de eliminación
 - [x] Fase 6 — Reportes, gráficas y pruebas
-- [ ] Fase 7 — Publicación gratuita en Vercel + Neon
+- [ ] Fase 7 — Publicación gratuita en Vercel + Neon (código listo; falta crear las cuentas)
