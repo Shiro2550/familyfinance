@@ -71,9 +71,18 @@ export async function getMonthlyTrend(familyId: string, s: ReportSubject, lastMo
 }
 
 export type CategoryRow = { name: string; cents: number; share: number };
+export type GroupRow = CategoryRow & { children: CategoryRow[] };
 
-/** Gastos o ingresos del mes agrupados por categoría, de mayor a menor. */
-export async function getByCategory(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+/**
+ * Gastos o ingresos del mes por GRUPO, con el detalle de sus categorías.
+ * Un movimiento asignado al grupo directamente aparece como "(general)".
+ */
+export async function getByCategory(
+  familyId: string,
+  s: ReportSubject,
+  month: string,
+  type: "INCOME" | "EXPENSE",
+): Promise<GroupRow[]> {
   const { start, end } = monthRange(month);
   const groups = await prisma.transaction.groupBy({
     by: ["categoryId"],
@@ -81,16 +90,76 @@ export async function getByCategory(familyId: string, s: ReportSubject, month: s
     _sum: { amount: true },
   });
   const ids = groups.map((g) => g.categoryId).filter((id): id is string => id !== null);
+  const cats = new Map(
+    (
+      await prisma.category.findMany({
+        where: { id: { in: ids }, familyId },
+        select: { id: true, name: true, parent: { select: { id: true, name: true } } },
+      })
+    ).map((c) => [c.id, c]),
+  );
+
+  const byGroup = new Map<string, { name: string; cents: number; children: Map<string, number> }>();
+  for (const g of groups) {
+    const cents = g._sum.amount ? toCents(g._sum.amount) : 0;
+    const c = g.categoryId ? cats.get(g.categoryId) : undefined;
+    const key = c ? (c.parent?.id ?? c.id) : "none";
+    const name = c ? (c.parent?.name ?? c.name) : "Sin categoría";
+    const entry = byGroup.get(key) ?? { name, cents: 0, children: new Map<string, number>() };
+    entry.cents += cents;
+    const child = c?.parent ? c.name : "(general)";
+    entry.children.set(child, (entry.children.get(child) ?? 0) + cents);
+    byGroup.set(key, entry);
+  }
+
+  const total = [...byGroup.values()].reduce((sum, e) => sum + e.cents, 0);
+  return [...byGroup.values()]
+    .filter((e) => e.cents > 0)
+    .sort((x, y) => y.cents - x.cents || x.name.localeCompare(y.name, "es"))
+    .map((e) => {
+      const kids = [...e.children.entries()].map(([name, cents]) => ({ name, cents }));
+      // Si el grupo solo tiene "(general)" no hace falta detalle.
+      const children = kids.length === 1 && kids[0].name === "(general)" ? [] : withShares(kids);
+      return { name: e.name, cents: e.cents, share: total ? e.cents / total : 0, children };
+    });
+}
+
+/** Totales por método de pago. */
+export async function getByPaymentMethod(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+  const { start, end } = monthRange(month);
+  const groups = await prisma.transaction.groupBy({
+    by: ["paymentMethodId"],
+    where: { ...categoryWhere(familyId, s), type, transactionDate: { gte: start, lt: end } },
+    _sum: { amount: true },
+  });
+  const ids = groups.map((g) => g.paymentMethodId).filter((id): id is string => id !== null);
   const names = new Map(
-    (await prisma.category.findMany({ where: { id: { in: ids }, familyId }, select: { id: true, name: true } })).map(
-      (c) => [c.id, c.name],
+    (await prisma.paymentMethod.findMany({ where: { id: { in: ids }, familyId }, select: { id: true, name: true } })).map(
+      (m) => [m.id, m.name],
     ),
   );
-  const rows = groups.map((g) => ({
-    name: g.categoryId ? (names.get(g.categoryId) ?? "Sin categoría") : "Sin categoría",
-    cents: g._sum.amount ? toCents(g._sum.amount) : 0,
-  }));
-  return withShares(rows);
+  return withShares(
+    groups.map((g) => ({
+      name: g.paymentMethodId ? (names.get(g.paymentMethodId) ?? "—") : "Sin indicar",
+      cents: g._sum.amount ? toCents(g._sum.amount) : 0,
+    })),
+  );
+}
+
+/** Totales por "Para / De quién" (los 10 mayores; el resto se suma en "Otros"). */
+export async function getByCounterparty(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+  const { start, end } = monthRange(month);
+  const groups = await prisma.transaction.groupBy({
+    by: ["counterparty"],
+    where: { ...categoryWhere(familyId, s), type, counterparty: { not: null }, transactionDate: { gte: start, lt: end } },
+    _sum: { amount: true },
+  });
+  const rows = withShares(groups.map((g) => ({ name: g.counterparty ?? "—", cents: g._sum.amount ? toCents(g._sum.amount) : 0 })));
+  if (rows.length <= 10) return rows;
+  const rest = rows.slice(10).reduce((a, r) => a + r.cents, 0);
+  return withShares([...rows.slice(0, 10), { name: "Otros", cents: rest }]).sort((x, y) =>
+    x.name === "Otros" ? 1 : y.name === "Otros" ? -1 : y.cents - x.cents,
+  );
 }
 
 /** Cuánto le toca a cada integrante de los gastos compartidos repartidos del mes. */

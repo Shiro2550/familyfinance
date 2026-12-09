@@ -36,6 +36,15 @@ export const transactionSchema = z.object({
     .trim()
     .max(200, "Máximo 200 caracteres.")
     .transform((s) => s || null),
+  paymentMethodId: z
+    .string()
+    .trim()
+    .transform((s) => s || null),
+  counterparty: z
+    .string()
+    .trim()
+    .max(100, "Máximo 100 caracteres.")
+    .transform((s) => s.replace(/s+/g, " ") || null),
   distribute: z.boolean(),
 });
 
@@ -48,6 +57,8 @@ export type TransactionFormValues = {
   transactionDate: string;
   categoryId: string;
   description: string;
+  paymentMethodId: string;
+  counterparty: string;
   distribute: boolean;
   /** userId -> importe escrito */
   allocations: Record<string, string>;

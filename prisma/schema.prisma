@@ -81,6 +81,9 @@ model User {
 
   invitationsSent Invitation[] @relation("InvitationSender")
   auditLogs       AuditLog[]
+
+  personalCategories     Category[]      @relation("CategoryOwner")
+  personalPaymentMethods PaymentMethod[] @relation("PaymentMethodOwner")
 }
 
 model Family {
@@ -91,12 +94,13 @@ model Family {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members      FamilyMember[]
-  categories   Category[]
-  transactions Transaction[]
-  permissions  AccessPermission[]
-  invitations  Invitation[]
-  auditLogs    AuditLog[]
+  members        FamilyMember[]
+  categories     Category[]
+  transactions   Transaction[]
+  permissions    AccessPermission[]
+  invitations    Invitation[]
+  auditLogs      AuditLog[]
+  paymentMethods PaymentMethod[]
 }
 
 model FamilyMember {
@@ -137,18 +141,43 @@ model Invitation {
 
 // ───────────── Movimientos ─────────────
 
+// Categorías en dos niveles: grupo (parentId nulo) → categoría.
+// ownerUserId nulo = de la familia (la ven todos, la gestionan los padres);
+// con valor = personal (solo la ve y gestiona ese integrante).
+// Nombres únicos por ámbito y grupo: índices parciales en la migración SQL.
 model Category {
-  id        String          @id @default(cuid())
-  familyId  String
-  name      String
-  type      TransactionType
-  color     String?
-  createdAt DateTime        @default(now())
+  id          String          @id @default(cuid())
+  familyId    String
+  ownerUserId String?
+  parentId    String?
+  name        String
+  type        TransactionType
+  color       String?
+  createdAt   DateTime        @default(now())
 
   family       Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  owner        User?         @relation("CategoryOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  parent       Category?     @relation("CategoryGroup", fields: [parentId], references: [id], onDelete: Restrict)
+  children     Category[]    @relation("CategoryGroup")
   transactions Transaction[]
 
-  @@unique([familyId, name, type])
+  @@index([familyId, ownerUserId])
+}
+
+// Método de pago (Efectivo, Yappy, banco, cheque…). Mismo esquema de
+// propiedad que las categorías: de la familia o personal.
+model PaymentMethod {
+  id          String   @id @default(cuid())
+  familyId    String
+  ownerUserId String?
+  name        String
+  createdAt   DateTime @default(now())
+
+  family       Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  owner        User?         @relation("PaymentMethodOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([familyId, ownerUserId])
 }
 
 model Transaction {
@@ -158,6 +187,9 @@ model Transaction {
   // Obligatorio si scope = INDIVIDUAL; nulo si scope = SHARED.
   ownerUserId     String?
   categoryId      String?
+  paymentMethodId String?
+  // "Para / De quién": trabajador, banco, empresa… (texto libre, opcional).
+  counterparty    String?          @db.VarChar(100)
   type            TransactionType
   scope           TransactionScope
   // Importe monetario con precisión decimal (nunca Float).
@@ -171,10 +203,11 @@ model Transaction {
   // Eliminación lógica.
   deletedAt       DateTime?
 
-  family    Family    @relation(fields: [familyId], references: [id], onDelete: Cascade)
-  createdBy User      @relation("TransactionCreator", fields: [createdById], references: [id])
-  owner     User?     @relation("TransactionOwner", fields: [ownerUserId], references: [id])
-  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  family        Family         @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy     User           @relation("TransactionCreator", fields: [createdById], references: [id])
+  owner         User?          @relation("TransactionOwner", fields: [ownerUserId], references: [id])
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
 
   allocations      TransactionAllocation[]
   deletionRequests TransactionDeletionRequest[]

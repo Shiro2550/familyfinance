@@ -1,3 +1,4 @@
+import { categoryLabel } from "@/lib/catalog-rules";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CreateFamilyForm, JoinFamilyForm } from "@/components/family-forms";
@@ -71,7 +72,7 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
     prisma.transaction.findMany({
       where: { AND: [await getVisibleWhere(familyId, user.id), { transactionDate: { gte: range.start, lt: range.end } }] },
       orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
-      take: 5,
+      take: 8,
       select: {
         id: true,
         type: true,
@@ -79,7 +80,7 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
         amount: true,
         description: true,
         transactionDate: true,
-        category: { select: { name: true } },
+        category: { select: { name: true, parent: { select: { name: true } } } },
       },
     }),
   ]);
@@ -99,84 +100,90 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
         <MonthNav month={month} href={(mes) => `/panel?mes=${mes}`} />
       </div>
 
-      {/* Resumen familiar */}
-      <section aria-labelledby="family-summary" className="mt-6">
-        <h2 id="family-summary" className="mb-2 text-sm font-medium text-zinc-500">
-          Resumen de la familia · {formatMonth(month)}
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label="Ingresos" value={formatCents(family.incomeCents)} tone="emerald" />
-          <Stat label="Gastos" value={formatCents(family.expenseCents)} tone="red" />
-          <Stat
-            label="Balance"
-            value={`${balancePositive ? "" : "−"}${formatCents(Math.abs(family.balanceCents))}`}
-            tone={balancePositive ? "zinc" : "red"}
-            hint={family.count === 0 ? "Sin movimientos este mes" : `${family.count} movimiento${family.count === 1 ? "" : "s"}`}
-            strong
-          />
-        </div>
-      </section>
+      {/* Pantallas grandes: resumen a la izquierda, últimos movimientos a la derecha. */}
+      <div className="mt-6 grid gap-4 xl:grid-cols-3 xl:items-start">
+        <div className="xl:col-span-2">
+        {/* Resumen familiar */}
+        <section aria-labelledby="family-summary" >
+          <h2 id="family-summary" className="mb-2 text-sm font-medium text-zinc-500">
+            Resumen de la familia · {formatMonth(month)}
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Stat label="Ingresos" value={formatCents(family.incomeCents)} tone="emerald" />
+            <Stat label="Gastos" value={formatCents(family.expenseCents)} tone="red" />
+            <Stat
+              label="Balance"
+              value={`${balancePositive ? "" : "−"}${formatCents(Math.abs(family.balanceCents))}`}
+              tone={balancePositive ? "zinc" : "red"}
+              hint={family.count === 0 ? "Sin movimientos este mes" : `${family.count} movimiento${family.count === 1 ? "" : "s"}`}
+              strong
+            />
+          </div>
+        </section>
 
-      {/* Lo del usuario */}
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <Card>
-          <h2 className="text-sm font-medium text-zinc-500">Mis movimientos privados</h2>
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
-            <MiniStat label="Ingresos" cents={mine.incomeCents} />
-            <MiniStat label="Gastos" cents={mine.expenseCents} />
-            <MiniStat label="Balance" cents={mine.balanceCents} signed />
-          </dl>
-        </Card>
-        <Card>
-          <h2 className="text-sm font-medium text-zinc-500">Compartidos de la familia</h2>
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
-            <MiniStat label="Ingresos" cents={shared.incomeCents} />
-            <MiniStat label="Gastos" cents={shared.expenseCents} />
-            <MiniStat label="Mi parte de gastos" cents={myShare.expenseCents} />
-          </dl>
-          {myShare.count === 0 && shared.count > 0 && (
-            <p className="mt-2 text-xs text-zinc-500">Ningún gasto compartido de este mes te tiene asignada una parte.</p>
+        {/* Lo del usuario */}
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <Card>
+            <h2 className="text-sm font-medium text-zinc-500">Mis movimientos privados</h2>
+            <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+              <MiniStat label="Ingresos" cents={mine.incomeCents} />
+              <MiniStat label="Gastos" cents={mine.expenseCents} />
+              <MiniStat label="Balance" cents={mine.balanceCents} signed />
+            </dl>
+          </Card>
+          <Card>
+            <h2 className="text-sm font-medium text-zinc-500">Compartidos de la familia</h2>
+            <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+              <MiniStat label="Ingresos" cents={shared.incomeCents} />
+              <MiniStat label="Gastos" cents={shared.expenseCents} />
+              <MiniStat label="Mi parte de gastos" cents={myShare.expenseCents} />
+            </dl>
+            {myShare.count === 0 && shared.count > 0 && (
+              <p className="mt-2 text-xs text-zinc-500">Ningún gasto compartido de este mes te tiene asignada una parte.</p>
+            )}
+          </Card>
+        </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <QuickLink href="/panel/movimientos/nuevo?tipo=gasto" title="Registrar un gasto" hint="Solo tuyo o de la familia" />
+          <QuickLink href="/panel/movimientos/nuevo?tipo=ingreso" title="Registrar un ingreso" hint="Salario, negocio, regalos…" />
+          <QuickLink href={`/panel/calendario?mes=${month}`} title="Ver calendario" hint="Movimientos por fecha" />
+        </div>
+
+          </div>
+        {/* Últimos movimientos */}
+        <Card className="overflow-hidden p-0">
+          <div className="flex items-center justify-between px-5 pt-5">
+            <h2 className="font-semibold text-zinc-900">Últimos movimientos</h2>
+            <Link href={`/panel/movimientos?mes=${month}`} className="text-sm font-medium text-emerald-700 hover:underline">
+              Ver todos →
+            </Link>
+          </div>
+          {recent.length === 0 ? (
+            <p className="px-5 pb-5 pt-3 text-sm text-zinc-600">No hay movimientos visibles en este mes.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-zinc-100">
+              {recent.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-zinc-900">
+                      {t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? "Ingreso" : "Gasto")}
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      {formatDay(t.transactionDate)} · {t.scope === "SHARED" ? "Compartido" : "Privado"}
+                    </p>
+                  </div>
+                  <p className={`text-sm font-semibold tabular-nums ${t.type === "INCOME" ? "text-emerald-700" : "text-red-700"}`}>
+                    {t.type === "INCOME" ? "+" : "−"}
+                    {formatCents(toCents(t.amount))}
+                  </p>
+                </li>
+              ))}
+            </ul>
           )}
         </Card>
-      </div>
 
-      {/* Últimos movimientos */}
-      <Card className="mt-4 overflow-hidden p-0">
-        <div className="flex items-center justify-between px-5 pt-5">
-          <h2 className="font-semibold text-zinc-900">Últimos movimientos</h2>
-          <Link href={`/panel/movimientos?mes=${month}`} className="text-sm font-medium text-emerald-700 hover:underline">
-            Ver todos →
-          </Link>
         </div>
-        {recent.length === 0 ? (
-          <p className="px-5 pb-5 pt-3 text-sm text-zinc-600">No hay movimientos visibles en este mes.</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-zinc-100">
-            {recent.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-zinc-900">
-                    {t.description || t.category?.name || (t.type === "INCOME" ? "Ingreso" : "Gasto")}
-                  </p>
-                  <p className="text-xs text-zinc-500">
-                    {formatDay(t.transactionDate)} · {t.scope === "SHARED" ? "Compartido" : "Privado"}
-                  </p>
-                </div>
-                <p className={`text-sm font-semibold tabular-nums ${t.type === "INCOME" ? "text-emerald-700" : "text-red-700"}`}>
-                  {t.type === "INCOME" ? "+" : "−"}
-                  {formatCents(toCents(t.amount))}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <QuickLink href="/panel/movimientos/nuevo?tipo=gasto" title="Registrar un gasto" hint="Solo tuyo o de la familia" />
-        <QuickLink href="/panel/movimientos/nuevo?tipo=ingreso" title="Registrar un ingreso" hint="Salario, negocio, regalos…" />
-        <QuickLink href={`/panel/calendario?mes=${month}`} title="Ver calendario" hint="Movimientos por fecha" />
-      </div>
 
       <p className="mt-4 text-xs text-zinc-500">
         El resumen de la familia suma todos los movimientos, incluidos los privados de cada integrante (solo como

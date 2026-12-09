@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_CATEGORY_TREE, DEFAULT_PAYMENT_METHODS } from "@/services/catalog";
 import { audit } from "@/lib/audit";
 import { AccessError, getCurrentUser, requireParent } from "@/lib/dal";
 import { sendInvitationEmail } from "@/lib/email";
@@ -20,19 +21,7 @@ import {
 
 const INVITE_DAYS = 7;
 
-const DEFAULT_CATEGORIES = {
-  INCOME: ["Salario", "Negocio", "Regalos", "Otros ingresos"],
-  EXPENSE: [
-    "Supermercado",
-    "Servicios (luz, agua, internet)",
-    "Vivienda",
-    "Transporte",
-    "Salud",
-    "Educación",
-    "Entretenimiento",
-    "Otros gastos",
-  ],
-} as const;
+
 
 /** Convierte errores de permisos en un mensaje para el formulario. */
 async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
@@ -83,12 +72,16 @@ export async function createFamily(_s: FormState, formData: FormData): Promise<F
       await tx.familyMember.create({
         data: { familyId: family.id, userId: user.id, role: "PARENT", status: "ACTIVE" },
       });
-      await tx.category.createMany({
-        data: [
-          ...DEFAULT_CATEGORIES.INCOME.map((name) => ({ familyId: family.id, name, type: "INCOME" as const })),
-          ...DEFAULT_CATEGORIES.EXPENSE.map((name) => ({ familyId: family.id, name, type: "EXPENSE" as const })),
-        ],
-      });
+      // Categorías iniciales (grupo → categorías) y métodos de pago.
+      for (const type of ["INCOME", "EXPENSE"] as const) {
+        for (const [group, children] of Object.entries(DEFAULT_CATEGORY_TREE[type])) {
+          const g = await tx.category.create({ data: { familyId: family.id, name: group, type } });
+          if (children.length) {
+            await tx.category.createMany({ data: children.map((name) => ({ familyId: family.id, name, type, parentId: g.id })) });
+          }
+        }
+      }
+      await tx.paymentMethod.createMany({ data: DEFAULT_PAYMENT_METHODS.map((name) => ({ familyId: family.id, name })) });
       await audit(tx, {
         familyId: family.id,
         actorId: user.id,

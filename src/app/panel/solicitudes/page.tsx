@@ -1,3 +1,4 @@
+import { categoryLabel } from "@/lib/catalog-rules";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { cancelDeletion, reviewDeletion } from "@/app/actions/deletions";
@@ -43,7 +44,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/panel/s
             ownerUserId: true,
             createdById: true,
             deletedAt: true,
-            category: { select: { name: true } },
+            category: { select: { name: true, parent: { select: { name: true } } } },
           },
         },
       },
@@ -65,7 +66,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/panel/s
       <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-zinc-900">
-            {t.description || t.category?.name || (isIncome ? "Ingreso" : "Gasto")}{" "}
+            {t.description || (t.category && categoryLabel(t.category)) || (isIncome ? "Ingreso" : "Gasto")}{" "}
             <span className={`tabular-nums ${isIncome ? "text-emerald-700" : "text-red-700"}`}>
               {isIncome ? "+" : "−"}
               {formatCents(toCents(t.amount))}

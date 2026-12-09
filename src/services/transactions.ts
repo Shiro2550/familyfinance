@@ -44,11 +44,3 @@ export function getActiveMembers(familyId: string) {
     select: { userId: true, user: { select: { name: true } } },
   });
 }
-
-export function getCategories(familyId: string) {
-  return prisma.category.findMany({
-    where: { familyId },
-    orderBy: [{ type: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, type: true },
-  });
-}

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { toTree } from "@/lib/catalog-rules";
 import { centsToDecimalString, parseCents } from "@/lib/money";
 import type { TransactionFormState, TransactionFormValues } from "@/lib/validations/transaction";
 import { Alert, Button, FieldError, inputClass } from "@/components/ui";
@@ -9,14 +10,26 @@ import { Alert, Button, FieldError, inputClass } from "@/components/ui";
 type Props = {
   action: (state: TransactionFormState, formData: FormData) => Promise<TransactionFormState>;
   members: { userId: string; name: string }[];
-  categories: { id: string; name: string; type: "INCOME" | "EXPENSE" }[];
+  categories: { id: string; name: string; type: "INCOME" | "EXPENSE"; parentId: string | null; ownerUserId: string | null }[];
+  paymentMethods: { id: string; name: string; ownerUserId: string | null }[];
+  /** Nombres ya usados en "Para / De quién" (sugerencias). */
+  counterparties: string[];
   initial: TransactionFormValues;
   /** Al editar no se puede cambiar el alcance (individual/compartido). */
   lockScope?: boolean;
   submitLabel: string;
 };
 
-export function TransactionForm({ action, members, categories, initial, lockScope, submitLabel }: Props) {
+export function TransactionForm({
+  action,
+  members,
+  categories,
+  paymentMethods,
+  counterparties,
+  initial,
+  lockScope,
+  submitLabel,
+}: Props) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const v = state?.values ?? initial;
   const err = state?.errors ?? {};
@@ -31,7 +44,8 @@ export function TransactionForm({ action, members, categories, initial, lockScop
   const totalCents = parseCents(amount) ?? 0;
   const sumCents = Object.values(allocs).reduce((s, x) => s + (parseCents(x) ?? 0), 0);
   const diff = totalCents - sumCents;
-  const visibleCategories = categories.filter((c) => c.type === type);
+  const categoryTree = toTree(categories.filter((c) => c.type === type));
+  const mine = (c: { ownerUserId: string | null }) => (c.ownerUserId ? " · solo yo" : "");
 
   function splitEqually() {
     if (!totalCents || members.length === 0) return;
@@ -132,11 +146,26 @@ export function TransactionForm({ action, members, categories, initial, lockScop
             className={inputClass}
           >
             <option value="">Sin categoría</option>
-            {visibleCategories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            {categoryTree.map((g) =>
+              g.children.length === 0 ? (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                  {mine(g)}
+                </option>
+              ) : (
+                <optgroup key={g.id} label={g.name}>
+                  <option value={g.id}>
+                    {g.name} (general){mine(g)}
+                  </option>
+                  {g.children.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                      {mine(c)}
+                    </option>
+                  ))}
+                </optgroup>
+              ),
+            )}
           </select>
           <FieldError id="category-error" errors={err.categoryId} />
         </div>
@@ -154,6 +183,54 @@ export function TransactionForm({ action, members, categories, initial, lockScop
             className={inputClass}
           />
           <FieldError id="description-error" errors={err.description} />
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="paymentMethodId" className="mb-1.5 block text-sm font-medium text-zinc-800">
+            Método de pago <span className="font-normal text-zinc-500">(opcional)</span>
+          </label>
+          <select
+            id="paymentMethodId"
+            name="paymentMethodId"
+            defaultValue={v.paymentMethodId}
+            aria-invalid={err.paymentMethodId ? true : undefined}
+            aria-describedby="pm-error"
+            className={inputClass}
+          >
+            <option value="">Sin indicar</option>
+            {paymentMethods.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {mine(m)}
+              </option>
+            ))}
+          </select>
+          <FieldError id="pm-error" errors={err.paymentMethodId} />
+        </div>
+        <div>
+          <label htmlFor="counterparty" className="mb-1.5 block text-sm font-medium text-zinc-800">
+            {type === "INCOME" ? "De quién" : "Para quién"} <span className="font-normal text-zinc-500">(opcional)</span>
+          </label>
+          <input
+            id="counterparty"
+            name="counterparty"
+            list="counterparty-list"
+            maxLength={100}
+            autoComplete="off"
+            placeholder={type === "INCOME" ? "Ej.: Empresa XYZ" : "Ej.: Juan (jardinero), Banco General"}
+            defaultValue={v.counterparty}
+            aria-invalid={err.counterparty ? true : undefined}
+            aria-describedby="counterparty-error"
+            className={inputClass}
+          />
+          <datalist id="counterparty-list">
+            {counterparties.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          <FieldError id="counterparty-error" errors={err.counterparty} />
         </div>
       </div>
 

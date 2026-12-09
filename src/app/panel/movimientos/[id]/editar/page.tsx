@@ -6,7 +6,8 @@ import { Alert, Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { dateToInput } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
-import { canEditTransaction, getActiveMembers, getCategories } from "@/services/transactions";
+import { getCounterpartySuggestions, getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
+import { canEditTransaction, getActiveMembers } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Editar movimiento · FamilyFinance" };
 
@@ -24,7 +25,12 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
   // Mismo mensaje si no existe o no es suyo: no revela movimientos ajenos.
   if (!t || !canEditTransaction(t, user.id)) notFound();
 
-  const [activeMembers, categories] = await Promise.all([getActiveMembers(familyId), getCategories(familyId)]);
+  const [activeMembers, categories, paymentMethods, counterparties] = await Promise.all([
+    getActiveMembers(familyId),
+    getUsableCategories(familyId, user.id),
+    getUsablePaymentMethods(familyId, user.id),
+    getCounterpartySuggestions(familyId, user.id),
+  ]);
 
   // Incluye a quien ya tenía parte del reparto aunque ahora esté desactivado.
   const members = activeMembers.map((m) => ({ userId: m.userId, name: m.user.name }));
@@ -33,7 +39,7 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-3xl">
       <h1 className="mb-4 text-2xl font-semibold text-zinc-900">Editar movimiento</h1>
       {t.deletionRequests.length > 0 ? (
         <Alert kind="info">Este movimiento tiene una solicitud de eliminación pendiente y no se puede editar.</Alert>
@@ -43,6 +49,8 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
             action={updateTransaction.bind(null, t.id)}
             members={members}
             categories={categories}
+            paymentMethods={paymentMethods}
+            counterparties={counterparties}
             lockScope
             submitLabel="Guardar cambios"
             initial={{
@@ -52,6 +60,8 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
               transactionDate: dateToInput(t.transactionDate),
               categoryId: t.categoryId ?? "",
               description: t.description ?? "",
+              paymentMethodId: t.paymentMethodId ?? "",
+              counterparty: t.counterparty ?? "",
               distribute: t.allocations.length > 0,
               allocations: Object.fromEntries(t.allocations.map((a) => [a.userId, a.amount.toFixed(2)])),
             }}

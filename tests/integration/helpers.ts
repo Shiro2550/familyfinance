@@ -6,7 +6,7 @@ export async function resetDb() {
   if (!url.pathname.endsWith("_test")) throw new Error("resetDb solo se ejecuta en la base de pruebas.");
   await prisma.$executeRawUnsafe(`
     TRUNCATE "AuditLog", "TransactionDeletionRequest", "AccessPermission", "TransactionAllocation",
-             "Transaction", "Category", "Invitation", "FamilyMember", "Family", "User", "LoginAttempt"
+             "Transaction", "PaymentMethod", "Category", "Invitation", "FamilyMember", "Family", "User", "LoginAttempt"
     RESTART IDENTITY CASCADE`);
 }
 

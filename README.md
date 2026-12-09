@@ -27,7 +27,7 @@ Para ver la base de datos en el navegador: `npm run db:studio`.
 ## Pruebas
 
 ```bash
-npm test                 # 51 pruebas (unitarias + integración)
+npm test                 # 63 pruebas (unitarias + integración)
 ```
 
 - **Unitarias** (`tests/unit/`): dinero en centavos, reparto exacto, reglas de
@@ -95,8 +95,15 @@ y lo comparte por WhatsApp.
   balances y calendario, pero queda en el historial. Si el único padre activo es
   quien la pide, decide el propietario del movimiento.
 - **Historial** (solo padres): registro de acciones, sin importes de movimientos privados.
+- **Categorías en dos niveles** (grupo → categoría, p. ej. *Casa → Seguro, Membresías*).
+  Las de la familia las ven todos y las gestionan los padres; cada integrante puede
+  crear categorías **personales** que solo ve él (p. ej. un padre: *Trabajadores → Jardinero*).
+- **Método de pago** (Efectivo, Yappy, bancos, cheque…) y **Para / De quién**
+  (trabajador, banco, empresa) en cada movimiento, opcionales. La lista de
+  movimientos permite buscar por persona y filtrar por categoría o método.
 - **Reportes:** evolución de 6 meses (Recharts), gastos e ingresos por categoría y
-  reparto de los compartidos. La vista "Familia" suma todo en la evolución, pero los
+  reparto de los compartidos, además de totales por grupo, por método de pago y
+  por persona («¿A quién se pagó?»). La vista "Familia" suma todo en la evolución, pero los
   desgloses usan solo compartidos para no revelar gastos privados. Para ver los
   reportes de otra persona hace falta su permiso de reportes.
 
@@ -174,6 +181,7 @@ src/
     permissions.ts       Permisos de consulta de movimientos privados
     deletions.ts         Reglas de solicitud y aprobación de eliminaciones
     reports.ts           Datos de los reportes, con las reglas de privacidad
+    catalog.ts           Categorías y métodos de pago que puede usar cada integrante
     login-attempts.ts    Límite de intentos de inicio de sesión
 tests/
   unit/                  Pruebas de reglas puras

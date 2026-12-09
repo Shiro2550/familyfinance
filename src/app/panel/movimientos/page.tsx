@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { Prisma } from "@/generated/prisma/client";
-import { Alert, Badge, Card } from "@/components/ui";
+import { Alert, Badge, Card, inputClass } from "@/components/ui";
+import { categoryLabel, toTree } from "@/lib/catalog-rules";
+import { getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, formatCents, formatDay, formatMonth, monthRange, shiftMonth, toCents, todayIn } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +27,15 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
   const tipo = ["ingreso", "gasto"].includes(str(sp.tipo)) ? str(sp.tipo) : "";
   const alcance = ["mio", "compartido"].includes(str(sp.alcance)) ? str(sp.alcance) : "";
   const ok = OK_MESSAGES[str(sp.ok)];
+  const q = str(sp.q).trim().slice(0, 100);
+  const [categories, methods] = await Promise.all([
+    getUsableCategories(familyId, user.id),
+    getUsablePaymentMethods(familyId, user.id),
+  ]);
+  const cat = categories.find((c) => c.id === str(sp.cat));
+  const metodo = methods.find((m) => m.id === str(sp.metodo));
+  // Filtrar por un grupo incluye también sus categorías.
+  const catIds = cat ? [cat.id, ...categories.filter((c) => c.parentId === cat.id).map((c) => c.id)] : [];
 
   const { start, end } = monthRange(month);
   const where: Prisma.TransactionWhereInput = {
@@ -33,6 +44,16 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
       { transactionDate: { gte: start, lt: end } },
       tipo ? { type: tipo === "ingreso" ? "INCOME" : "EXPENSE" } : {},
       alcance ? { scope: alcance === "mio" ? "INDIVIDUAL" : "SHARED" } : {},
+      cat ? { categoryId: { in: catIds } } : {},
+      metodo ? { paymentMethodId: metodo.id } : {},
+      q
+        ? {
+            OR: [
+              { description: { contains: q, mode: "insensitive" } },
+              { counterparty: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {},
     ],
   };
 
@@ -48,7 +69,9 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
       transactionDate: true,
       createdById: true,
       ownerUserId: true,
-      category: { select: { name: true } },
+      counterparty: true,
+      category: { select: { name: true, parent: { select: { name: true } } } },
+      paymentMethod: { select: { name: true } },
       createdBy: { select: { name: true } },
       owner: { select: { name: true } },
       deletionRequests: { where: { status: "PENDING" }, select: { id: true } },
@@ -56,10 +79,15 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
     },
   });
 
+  const totalIn = transactions.filter((t) => t.type === "INCOME").reduce((a, t) => a + toCents(t.amount), 0);
+  const totalOut = transactions.filter((t) => t.type === "EXPENSE").reduce((a, t) => a + toCents(t.amount), 0);
+  const filtered = Boolean(q || cat || metodo || tipo || alcance);
+
   const link = (changes: Record<string, string>) => {
-    const q = new URLSearchParams({ mes: month, tipo, alcance, ...changes });
-    for (const [k, v] of [...q.entries()]) if (!v) q.delete(k);
-    return `/panel/movimientos?${q}`;
+    const q2 = new URLSearchParams({ mes: month, tipo, alcance, q, cat: cat?.id ?? "", metodo: metodo?.id ?? "", ...changes });
+    const qs = q2;
+    for (const [k, v] of [...qs.entries()]) if (!v) qs.delete(k);
+    return `/panel/movimientos?${qs}`;
   };
 
   return (
@@ -112,6 +140,55 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
         </div>
       </div>
 
+      <form action="/panel/movimientos" className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_1.5fr_1.2fr_auto_auto]">
+        <input type="hidden" name="mes" value={month} />
+        {tipo && <input type="hidden" name="tipo" value={tipo} />}
+        {alcance && <input type="hidden" name="alcance" value={alcance} />}
+        <input
+          name="q"
+          defaultValue={q}
+          aria-label="Buscar por descripción o persona"
+          placeholder="Buscar descripción o persona…"
+          className={inputClass}
+        />
+        <select name="cat" defaultValue={cat?.id ?? ""} aria-label="Categoría" className={inputClass}>
+          <option value="">Todas las categorías</option>
+          {toTree(categories).map((g) => (
+            <optgroup key={g.id} label={`${g.name} · ${g.type === "INCOME" ? "ingreso" : "gasto"}`}>
+              <option value={g.id}>{g.children.length ? `${g.name} (todo el grupo)` : g.name}</option>
+              {g.children.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <select name="metodo" defaultValue={metodo?.id ?? ""} aria-label="Método de pago" className={inputClass}>
+          <option value="">Todos los métodos</option>
+          {methods.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        <button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700">Filtrar</button>
+        {(q || cat || metodo) && (
+          <Link href={link({ q: "", cat: "", metodo: "" })} className="self-center px-2 text-sm text-zinc-600 hover:underline">
+            Quitar filtros
+          </Link>
+        )}
+      </form>
+
+      {filtered && transactions.length > 0 && (
+        <p className="mt-3 text-sm text-zinc-600">
+          {transactions.length} movimiento{transactions.length === 1 ? "" : "s"} ·{" "}
+          {totalIn > 0 && <span className="text-emerald-700">ingresos {formatCents(totalIn)}</span>}
+          {totalIn > 0 && totalOut > 0 && " · "}
+          {totalOut > 0 && <span className="text-red-700">gastos {formatCents(totalOut)}</span>}
+        </p>
+      )}
+
       <Card className="mt-4 overflow-hidden p-0">
         {transactions.length === 0 ? (
           <div className="px-5 py-10 text-center">
@@ -131,14 +208,20 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                 !pendingDeletion &&
                 canRequestDeletion({ ...t, deletedAt: null }, { userId: user.id, role: membership.role, status: membership.status });
               return (
-                <li key={t.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
+                <li key={t.id} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-zinc-900">
-                      {t.description || t.category?.name || (isIncome ? "Ingreso" : "Gasto")}
+                      {t.description || (t.category && categoryLabel(t.category)) || t.counterparty || (isIncome ? "Ingreso" : "Gasto")}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500">
                       <span>{formatDay(t.transactionDate)}</span>
-                      {t.description && t.category && <span>· {t.category.name}</span>}
+                      {t.description && t.category && <span>· {categoryLabel(t.category)}</span>}
+                      {t.counterparty && (t.description || t.category) && (
+                        <span>
+                          · {isIncome ? "De" : "Para"}: <span className="text-zinc-700">{t.counterparty}</span>
+                        </span>
+                      )}
+                      {t.paymentMethod && <span>· {t.paymentMethod.name}</span>}
                       {t.scope === "SHARED" ? (
                         <Badge tone="sky">Compartido · por {t.createdById === user.id ? "ti" : t.createdBy.name}</Badge>
                       ) : t.ownerUserId === user.id ? (
@@ -157,7 +240,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                     <p className={`font-semibold tabular-nums ${isIncome ? "text-emerald-700" : "text-red-700"}`}>
                       {isIncome ? "+" : "−"}
                       {formatCents(cents)}

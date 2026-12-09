@@ -4,23 +4,31 @@ import { TransactionForm } from "@/components/transaction-form";
 import { Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { DATE_RE, todayIn } from "@/lib/money";
-import { getActiveMembers, getCategories } from "@/services/transactions";
+import { getCounterpartySuggestions, getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
+import { getActiveMembers } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Nuevo movimiento · FamilyFinance" };
 
 export default async function NewTransactionPage({ searchParams }: PageProps<"/panel/movimientos/nuevo">) {
-  const { membership, familyId } = await requireActiveMemberPage();
+  const { user, membership, familyId } = await requireActiveMemberPage();
   const { tipo, alcance, fecha } = await searchParams;
-  const [members, categories] = await Promise.all([getActiveMembers(familyId), getCategories(familyId)]);
+  const [members, categories, paymentMethods, counterparties] = await Promise.all([
+    getActiveMembers(familyId),
+    getUsableCategories(familyId, user.id),
+    getUsablePaymentMethods(familyId, user.id),
+    getCounterpartySuggestions(familyId, user.id),
+  ]);
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-3xl">
       <h1 className="mb-4 text-2xl font-semibold text-zinc-900">Nuevo movimiento</h1>
       <Card>
         <TransactionForm
           action={createTransaction}
           members={members.map((m) => ({ userId: m.userId, name: m.user.name }))}
           categories={categories}
+          paymentMethods={paymentMethods}
+          counterparties={counterparties}
           submitLabel="Guardar movimiento"
           initial={{
             type: tipo === "ingreso" ? "INCOME" : "EXPENSE",
@@ -30,6 +38,8 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/p
               typeof fecha === "string" && DATE_RE.test(fecha) ? fecha : todayIn(membership.family.timezone),
             categoryId: "",
             description: "",
+            paymentMethodId: "",
+            counterparty: "",
             distribute: false,
             allocations: {},
           }}

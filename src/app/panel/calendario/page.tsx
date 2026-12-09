@@ -1,3 +1,4 @@
+import { categoryLabel } from "@/lib/catalog-rules";
 import type { Metadata } from "next";
 import { FinanceCalendar, type CalendarItem } from "@/components/finance-calendar";
 import { requireActiveMemberPage } from "@/lib/dal";
@@ -31,7 +32,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
       transactionDate: true,
       createdById: true,
       ownerUserId: true,
-      category: { select: { name: true } },
+      category: { select: { name: true, parent: { select: { name: true } } } },
     },
   });
 
@@ -41,8 +42,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
     type: t.type,
     scope: t.scope,
     cents: toCents(t.amount),
-    label: t.description || t.category?.name || (t.type === "INCOME" ? "Ingreso" : "Gasto"),
-    category: t.category?.name ?? null,
+    label: t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? "Ingreso" : "Gasto"),
+    category: (t.category ? categoryLabel(t.category) : null),
     editable: canEditTransaction(t, user.id),
   }));
 
