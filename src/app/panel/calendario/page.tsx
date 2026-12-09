@@ -3,7 +3,7 @@ import { FinanceCalendar, type CalendarItem } from "@/components/finance-calenda
 import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, dateToInput, monthRange, toCents, todayIn } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
-import { canEditTransaction, visibleTransactionsWhere } from "@/services/transactions";
+import { canEditTransaction, getVisibleWhere } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Calendario · FamilyFinance" };
 
@@ -20,7 +20,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
 
   // El calendario usa transactionDate (fecha del movimiento), no createdAt.
   const rows = await prisma.transaction.findMany({
-    where: { AND: [visibleTransactionsWhere(familyId, user.id), { transactionDate: { gte: gridStart, lt: gridEnd } }] },
+    where: { AND: [await getVisibleWhere(familyId, user.id), { transactionDate: { gte: gridStart, lt: gridEnd } }] },
     orderBy: [{ transactionDate: "asc" }, { createdAt: "asc" }],
     select: {
       id: true,

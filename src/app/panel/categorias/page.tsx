@@ -5,7 +5,7 @@ import { InlineAction } from "@/components/family-forms";
 import { Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
-import { visibleTransactionsWhere } from "@/services/transactions";
+import { getVisibleWhere } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Categorías · FamilyFinance" };
 
@@ -16,7 +16,7 @@ export default async function CategoriesPage() {
   const categories = await prisma.category.findMany({
     where: { familyId },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, type: true, _count: { select: { transactions: { where: visibleTransactionsWhere(familyId, user.id) } } } },
+    select: { id: true, name: true, type: true, _count: { select: { transactions: { where: await getVisibleWhere(familyId, user.id) } } } },
   });
 
   const groups = [

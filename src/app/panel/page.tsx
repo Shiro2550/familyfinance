@@ -12,7 +12,7 @@ import {
   getMyIndividualTotals,
   getSharedTotals,
 } from "@/services/consolidation";
-import { visibleTransactionsWhere } from "@/services/transactions";
+import { getVisibleWhere } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Panel · FamilyFinance" };
 
@@ -69,7 +69,7 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
     getMyIndividualTotals(familyId, user.id, range),
     getMyAllocationTotals(familyId, user.id, range),
     prisma.transaction.findMany({
-      where: { AND: [visibleTransactionsWhere(familyId, user.id), { transactionDate: { gte: range.start, lt: range.end } }] },
+      where: { AND: [await getVisibleWhere(familyId, user.id), { transactionDate: { gte: range.start, lt: range.end } }] },
       orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
       take: 5,
       select: {

@@ -51,7 +51,14 @@ y lo comparte por WhatsApp.
 - El **resumen familiar** del inicio suma todos los movimientos del mes, incluidos
   los privados de cada integrante (solo como total, nunca el detalle).
 - El calendario usa la fecha del movimiento (`transactionDate`), no la de registro.
-- La eliminación (con aprobación) llega en la Fase 5.
+- **Permisos (Privacidad):** para ver los movimientos privados de otra persona hace
+  falta un permiso que da el propietario o un padre/madre; nadie se lo da a sí mismo.
+  Ver no permite editar. Los permisos pueden caducar (7/30/90 días) y revocarse.
+- **Eliminar:** se solicita (con motivo opcional) y la aprueba un padre/madre distinto
+  de quien la pidió. La eliminación es lógica (`deletedAt`): deja de contar en
+  balances y calendario, pero queda en el historial. Si el único padre activo es
+  quien la pide, decide el propietario del movimiento.
+- **Historial** (solo padres): registro de acciones, sin importes de movimientos privados.
 
 ## Estructura
 
@@ -74,6 +81,9 @@ src/
     panel/movimientos/   Lista por mes, nuevo y editar
     panel/categorias/    Categorías de la familia
     panel/calendario/    Calendario financiero (FullCalendar 6)
+    panel/privacidad/    Permisos: solicitar, conceder, aprobar, revocar
+    panel/solicitudes/   Solicitudes de eliminación y su revisión
+    panel/historial/     Auditoría (solo padres)
   components/            Componentes de interfaz
   lib/
     prisma.ts            Cliente de base de datos
@@ -86,6 +96,8 @@ src/
   services/
     transactions.ts      Reglas de visibilidad y edición de movimientos
     consolidation.ts     Balance familiar: ingresos − gastos, sin duplicar repartos
+    permissions.ts       Permisos de consulta de movimientos privados
+    deletions.ts         Reglas de solicitud y aprobación de eliminaciones
 ```
 
 ## Progreso
@@ -94,6 +106,6 @@ src/
 - [x] Fase 2 — Familias, integrantes e invitaciones (código listo; falta activar Gmail)
 - [x] Fase 3 — Movimientos, categorías y distribución
 - [x] Fase 4 — Consolidación y calendario
-- [ ] Fase 5 — Permisos y aprobaciones de eliminación
+- [x] Fase 5 — Permisos y aprobaciones de eliminación
 - [ ] Fase 6 — Reportes, gráficas y pruebas
 - [ ] Fase 7 — Publicación gratuita en Vercel + Neon

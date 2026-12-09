@@ -1,10 +1,12 @@
 import { logout } from "@/app/actions/auth";
 import { NavLink } from "@/components/nav-link";
 import { getCurrentUser } from "@/lib/dal";
+import { getPendingCounts } from "@/services/pending";
 
 export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
   const user = await getCurrentUser();
   const activeMember = user.membership?.status === "ACTIVE";
+  const pending = activeMember && user.membership ? await getPendingCounts(user.membership.family.id, user.id, user.membership.role) : null;
 
   return (
     <div className="flex flex-1 flex-col bg-zinc-50">
@@ -20,7 +22,16 @@ export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
                 <NavLink href="/panel/movimientos">Movimientos</NavLink>
                 <NavLink href="/panel/calendario">Calendario</NavLink>
                 <NavLink href="/panel/categorias">Categorías</NavLink>
+                <NavLink href="/panel/solicitudes">
+                  Solicitudes
+                  <Count n={pending?.deletions} />
+                </NavLink>
+                <NavLink href="/panel/privacidad">
+                  Privacidad
+                  <Count n={pending?.permissions} />
+                </NavLink>
                 <NavLink href="/panel/familia">Mi familia</NavLink>
+                {user.membership?.role === "PARENT" && <NavLink href="/panel/historial">Historial</NavLink>}
               </nav>
             )}
           </div>
@@ -36,5 +47,15 @@ export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
     </div>
+  );
+}
+
+function Count({ n }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-semibold text-white">
+      {n}
+      <span className="sr-only"> pendientes</span>
+    </span>
   );
 }

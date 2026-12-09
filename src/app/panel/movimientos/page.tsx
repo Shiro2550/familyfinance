@@ -5,7 +5,8 @@ import { Alert, Badge, Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, formatCents, formatDay, formatMonth, monthRange, shiftMonth, toCents, todayIn } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
-import { canEditTransaction, visibleTransactionsWhere } from "@/services/transactions";
+import { canRequestDeletion } from "@/services/deletions";
+import { canEditTransaction, getVisibleWhere } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Movimientos · FamilyFinance" };
 
@@ -28,7 +29,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
   const { start, end } = monthRange(month);
   const where: Prisma.TransactionWhereInput = {
     AND: [
-      visibleTransactionsWhere(familyId, user.id),
+      await getVisibleWhere(familyId, user.id),
       { transactionDate: { gte: start, lt: end } },
       tipo ? { type: tipo === "ingreso" ? "INCOME" : "EXPENSE" } : {},
       alcance ? { scope: alcance === "mio" ? "INDIVIDUAL" : "SHARED" } : {},
@@ -49,6 +50,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
       ownerUserId: true,
       category: { select: { name: true } },
       createdBy: { select: { name: true } },
+      owner: { select: { name: true } },
+      deletionRequests: { where: { status: "PENDING" }, select: { id: true } },
       allocations: { select: { amount: true, user: { select: { name: true } } } },
     },
   });
@@ -122,7 +125,11 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
             {transactions.map((t) => {
               const cents = toCents(t.amount);
               const isIncome = t.type === "INCOME";
-              const editable = canEditTransaction(t, user.id);
+              const pendingDeletion = t.deletionRequests.length > 0;
+              const editable = canEditTransaction(t, user.id) && !pendingDeletion;
+              const deletable =
+                !pendingDeletion &&
+                canRequestDeletion({ ...t, deletedAt: null }, { userId: user.id, role: membership.role, status: membership.status });
               return (
                 <li key={t.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0 flex-1">
@@ -134,9 +141,12 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                       {t.description && t.category && <span>· {t.category.name}</span>}
                       {t.scope === "SHARED" ? (
                         <Badge tone="sky">Compartido · por {t.createdById === user.id ? "ti" : t.createdBy.name}</Badge>
-                      ) : (
+                      ) : t.ownerUserId === user.id ? (
                         <Badge>Mío · privado</Badge>
+                      ) : (
+                        <Badge tone="amber">Privado de {t.owner?.name} · con permiso</Badge>
                       )}
+                      {t.deletionRequests.length > 0 && <Badge tone="red">Eliminación pendiente</Badge>}
                     </p>
                     {t.allocations.length > 0 && (
                       <p className="mt-1 text-xs text-zinc-500">
@@ -160,6 +170,14 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                         Editar
                       </Link>
                     )}
+                    {deletable && (
+                      <Link
+                        href={`/panel/movimientos/${t.id}/eliminar`}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                      >
+                        Eliminar
+                      </Link>
+                    )}
                   </div>
                 </li>
               );
@@ -168,8 +186,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
         )}
       </Card>
       <p className="mt-3 text-xs text-zinc-500">
-        Ves tus movimientos privados y todos los compartidos de la familia. Los movimientos privados de otros integrantes
-        no se muestran.
+        Ves tus movimientos privados, todos los compartidos de la familia y los privados de quienes te dieron permiso
+        (en Privacidad).
       </p>
     </>
   );
