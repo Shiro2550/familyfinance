@@ -54,6 +54,14 @@ export async function requireActiveMember() {
   return { user, membership: m, familyId: m.family.id };
 }
 
+/** Para páginas: si no es integrante activo, vuelve al panel. */
+export async function requireActiveMemberPage() {
+  const user = await getCurrentUser();
+  const m = user.membership;
+  if (!m || m.status !== "ACTIVE") redirect("/panel");
+  return { user, membership: m, familyId: m.family.id };
+}
+
 /** Igual que requireActiveMember, pero además exige rol de padre/madre. */
 export async function requireParent() {
   const ctx = await requireActiveMember();

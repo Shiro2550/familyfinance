@@ -17,6 +17,8 @@ export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
             {activeMember && (
               <nav className="flex gap-1" aria-label="Principal">
                 <NavLink href="/panel">Inicio</NavLink>
+                <NavLink href="/panel/movimientos">Movimientos</NavLink>
+                <NavLink href="/panel/categorias">Categorías</NavLink>
                 <NavLink href="/panel/familia">Mi familia</NavLink>
               </nav>
             )}

@@ -41,6 +41,15 @@ Si `GMAIL_USER` y `GMAIL_APP_PASSWORD` están en `.env`, el correo se envía
 automáticamente con Gmail (gratis). Si no, el padre copia el código o el enlace
 y lo comparte por WhatsApp.
 
+## Reglas de movimientos (v1)
+
+- **Individual ("Solo mío")**: privado; solo lo ve y edita su propietario.
+- **Compartido**: lo ven todos los integrantes activos; lo edita quien lo registró.
+- El reparto es opcional; si existe, la suma debe ser exactamente el total.
+  El total de la familia cuenta el importe una sola vez.
+- Cada edición guarda en la auditoría los valores de antes y después.
+- La eliminación (con aprobación) llega en la Fase 5.
+
 ## Estructura
 
 ```text
@@ -57,6 +66,10 @@ src/
     unirse/              Página del enlace de invitación
     actions/auth.ts      Server Actions: registro, login, logout
     actions/family.ts    Server Actions: crear familia, unirse, invitar, roles
+    actions/transactions.ts  Crear y editar movimientos (con reparto y auditoría)
+    actions/categories.ts    Crear, renombrar y borrar categorías
+    panel/movimientos/   Lista por mes, nuevo y editar
+    panel/categorias/    Categorías de la familia
   components/            Componentes de interfaz
   lib/
     prisma.ts            Cliente de base de datos
@@ -64,14 +77,17 @@ src/
     dal.ts               Capa de acceso: usuario actual y reglas (miembro activo, padre)
     email.ts             Envío de invitaciones con Gmail (opcional)
     audit.ts             Registro de auditoría
+    money.ts             Dinero en centavos (sin errores de redondeo) y fechas
     validations/         Esquemas Zod
+  services/
+    transactions.ts      Reglas de visibilidad y edición de movimientos
 ```
 
 ## Progreso
 
 - [x] Fase 1 — Fundamentos: proyecto, base de datos, esquema completo, registro e inicio de sesión
 - [x] Fase 2 — Familias, integrantes e invitaciones (código listo; falta activar Gmail)
-- [ ] Fase 3 — Movimientos, categorías y distribución
+- [x] Fase 3 — Movimientos, categorías y distribución
 - [ ] Fase 4 — Consolidación y calendario
 - [ ] Fase 5 — Permisos y aprobaciones de eliminación
 - [ ] Fase 6 — Reportes, gráficas y pruebas

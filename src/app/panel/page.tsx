@@ -82,11 +82,27 @@ export default async function PanelPage() {
         </Card>
       </div>
 
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <QuickLink href="/panel/movimientos/nuevo?tipo=gasto" title="Registrar un gasto" hint="Solo tuyo o de la familia" />
+        <QuickLink href="/panel/movimientos/nuevo?tipo=ingreso" title="Registrar un ingreso" hint="Salario, negocio, regalos…" />
+        <QuickLink href="/panel/movimientos" title="Ver movimientos" hint="Por mes, tipo y alcance" />
+      </div>
+
       <Card className="mt-4 border-dashed">
-        <p className="text-sm text-zinc-600">
-          Próximamente: registro de ingresos y gastos, balance familiar y calendario.
-        </p>
+        <p className="text-sm text-zinc-600">Próximamente: balance familiar, calendario y reportes.</p>
       </Card>
     </>
+  );
+}
+
+function QuickLink({ href, title, hint }: { href: string; title: string; hint: string }) {
+  return (
+    <Link
+      href={href}
+      className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50/40"
+    >
+      <p className="font-medium text-zinc-900">{title} →</p>
+      <p className="mt-0.5 text-sm text-zinc-500">{hint}</p>
+    </Link>
   );
 }
