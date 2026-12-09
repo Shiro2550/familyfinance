@@ -15,9 +15,10 @@ export default async function PanelLayout({ children }: LayoutProps<"/panel">) {
               Family<span className="text-emerald-600">Finance</span>
             </p>
             {activeMember && (
-              <nav className="flex gap-1" aria-label="Principal">
+              <nav className="flex flex-wrap gap-1" aria-label="Principal">
                 <NavLink href="/panel">Inicio</NavLink>
                 <NavLink href="/panel/movimientos">Movimientos</NavLink>
+                <NavLink href="/panel/calendario">Calendario</NavLink>
                 <NavLink href="/panel/categorias">Categorías</NavLink>
                 <NavLink href="/panel/familia">Mi familia</NavLink>
               </nav>

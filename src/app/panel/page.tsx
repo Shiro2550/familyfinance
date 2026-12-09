@@ -1,13 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CreateFamilyForm, JoinFamilyForm } from "@/components/family-forms";
+import { MonthNav } from "@/components/month-nav";
 import { Badge, Card } from "@/components/ui";
 import { getCurrentUser } from "@/lib/dal";
+import { MONTH_RE, formatCents, formatDay, formatMonth, monthRange, toCents, todayIn } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
+import {
+  getFamilyTotals,
+  getMyAllocationTotals,
+  getMyIndividualTotals,
+  getSharedTotals,
+} from "@/services/consolidation";
+import { visibleTransactionsWhere } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Panel · FamilyFinance" };
 
-export default async function PanelPage() {
+export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
   const user = await getCurrentUser();
   const m = user.membership;
   const firstName = user.name.split(" ")[0];
@@ -48,50 +57,168 @@ export default async function PanelPage() {
     );
   }
 
-  const [activeMembers, pendingInvites] = await Promise.all([
-    prisma.familyMember.count({ where: { familyId: m.family.id, status: "ACTIVE" } }),
-    m.role === "PARENT"
-      ? prisma.invitation.count({ where: { familyId: m.family.id, status: "PENDING", expiresAt: { gt: new Date() } } })
-      : Promise.resolve(0),
+  const sp = await searchParams;
+  const familyId = m.family.id;
+  const month =
+    typeof sp.mes === "string" && MONTH_RE.test(sp.mes) ? sp.mes : todayIn(m.family.timezone).slice(0, 7);
+  const range = monthRange(month);
+
+  const [family, shared, mine, myShare, recent] = await Promise.all([
+    getFamilyTotals(familyId, range),
+    getSharedTotals(familyId, range),
+    getMyIndividualTotals(familyId, user.id, range),
+    getMyAllocationTotals(familyId, user.id, range),
+    prisma.transaction.findMany({
+      where: { AND: [visibleTransactionsWhere(familyId, user.id), { transactionDate: { gte: range.start, lt: range.end } }] },
+      orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        type: true,
+        scope: true,
+        amount: true,
+        description: true,
+        transactionDate: true,
+        category: { select: { name: true } },
+      },
+    }),
   ]);
+
+  const balancePositive = family.balanceCents >= 0;
 
   return (
     <>
-      <h1 className="text-2xl font-semibold text-zinc-900">Hola, {firstName}</h1>
-      <p className="mt-1 flex items-center gap-2 text-zinc-600">
-        {m.family.name}
-        <Badge tone={m.role === "PARENT" ? "emerald" : "zinc"}>{m.role === "PARENT" ? "Padre/Madre" : "Miembro"}</Badge>
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-900">Hola, {firstName}</h1>
+          <p className="mt-1 flex items-center gap-2 text-zinc-600">
+            {m.family.name}
+            <Badge tone={m.role === "PARENT" ? "emerald" : "zinc"}>{m.role === "PARENT" ? "Padre/Madre" : "Miembro"}</Badge>
+          </p>
+        </div>
+        <MonthNav month={month} href={(mes) => `/panel?mes=${mes}`} />
+      </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+      {/* Resumen familiar */}
+      <section aria-labelledby="family-summary" className="mt-6">
+        <h2 id="family-summary" className="mb-2 text-sm font-medium text-zinc-500">
+          Resumen de la familia · {formatMonth(month)}
+        </h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Stat label="Ingresos" value={formatCents(family.incomeCents)} tone="emerald" />
+          <Stat label="Gastos" value={formatCents(family.expenseCents)} tone="red" />
+          <Stat
+            label="Balance"
+            value={`${balancePositive ? "" : "−"}${formatCents(Math.abs(family.balanceCents))}`}
+            tone={balancePositive ? "zinc" : "red"}
+            hint={family.count === 0 ? "Sin movimientos este mes" : `${family.count} movimiento${family.count === 1 ? "" : "s"}`}
+            strong
+          />
+        </div>
+      </section>
+
+      {/* Lo del usuario */}
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
         <Card>
-          <p className="text-sm text-zinc-500">Integrantes activos</p>
-          <p className="mt-1 text-3xl font-semibold text-zinc-900">{activeMembers}</p>
+          <h2 className="text-sm font-medium text-zinc-500">Mis movimientos privados</h2>
+          <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <MiniStat label="Ingresos" cents={mine.incomeCents} />
+            <MiniStat label="Gastos" cents={mine.expenseCents} />
+            <MiniStat label="Balance" cents={mine.balanceCents} signed />
+          </dl>
         </Card>
-        {m.role === "PARENT" && (
-          <Card>
-            <p className="text-sm text-zinc-500">Invitaciones pendientes</p>
-            <p className="mt-1 text-3xl font-semibold text-zinc-900">{pendingInvites}</p>
-          </Card>
-        )}
-        <Card className="flex flex-col justify-between">
-          <p className="text-sm text-zinc-500">Gestiona tu familia</p>
-          <Link href="/panel/familia" className="mt-2 text-sm font-medium text-emerald-700 hover:underline">
-            Ver integrantes →
-          </Link>
+        <Card>
+          <h2 className="text-sm font-medium text-zinc-500">Compartidos de la familia</h2>
+          <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <MiniStat label="Ingresos" cents={shared.incomeCents} />
+            <MiniStat label="Gastos" cents={shared.expenseCents} />
+            <MiniStat label="Mi parte de gastos" cents={myShare.expenseCents} />
+          </dl>
+          {myShare.count === 0 && shared.count > 0 && (
+            <p className="mt-2 text-xs text-zinc-500">Ningún gasto compartido de este mes te tiene asignada una parte.</p>
+          )}
         </Card>
       </div>
+
+      {/* Últimos movimientos */}
+      <Card className="mt-4 overflow-hidden p-0">
+        <div className="flex items-center justify-between px-5 pt-5">
+          <h2 className="font-semibold text-zinc-900">Últimos movimientos</h2>
+          <Link href={`/panel/movimientos?mes=${month}`} className="text-sm font-medium text-emerald-700 hover:underline">
+            Ver todos →
+          </Link>
+        </div>
+        {recent.length === 0 ? (
+          <p className="px-5 pb-5 pt-3 text-sm text-zinc-600">No hay movimientos visibles en este mes.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-zinc-100">
+            {recent.map((t) => (
+              <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-zinc-900">
+                    {t.description || t.category?.name || (t.type === "INCOME" ? "Ingreso" : "Gasto")}
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    {formatDay(t.transactionDate)} · {t.scope === "SHARED" ? "Compartido" : "Privado"}
+                  </p>
+                </div>
+                <p className={`text-sm font-semibold tabular-nums ${t.type === "INCOME" ? "text-emerald-700" : "text-red-700"}`}>
+                  {t.type === "INCOME" ? "+" : "−"}
+                  {formatCents(toCents(t.amount))}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <QuickLink href="/panel/movimientos/nuevo?tipo=gasto" title="Registrar un gasto" hint="Solo tuyo o de la familia" />
         <QuickLink href="/panel/movimientos/nuevo?tipo=ingreso" title="Registrar un ingreso" hint="Salario, negocio, regalos…" />
-        <QuickLink href="/panel/movimientos" title="Ver movimientos" hint="Por mes, tipo y alcance" />
+        <QuickLink href={`/panel/calendario?mes=${month}`} title="Ver calendario" hint="Movimientos por fecha" />
       </div>
 
-      <Card className="mt-4 border-dashed">
-        <p className="text-sm text-zinc-600">Próximamente: balance familiar, calendario y reportes.</p>
-      </Card>
+      <p className="mt-4 text-xs text-zinc-500">
+        El resumen de la familia suma todos los movimientos, incluidos los privados de cada integrante (solo como
+        total). Un gasto repartido cuenta una sola vez.
+      </p>
     </>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  tone,
+  hint,
+  strong,
+}: {
+  label: string;
+  value: string;
+  tone: "emerald" | "red" | "zinc";
+  hint?: string;
+  strong?: boolean;
+}) {
+  const color = { emerald: "text-emerald-700", red: "text-red-700", zinc: "text-zinc-900" }[tone];
+  return (
+    <Card className={strong ? "border-zinc-300" : ""}>
+      <p className="text-sm text-zinc-500">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums sm:text-3xl ${color}`}>{value}</p>
+      {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
+    </Card>
+  );
+}
+
+function MiniStat({ label, cents, signed }: { label: string; cents: number; signed?: boolean }) {
+  const negative = signed && cents < 0;
+  return (
+    <div>
+      <dt className="text-xs text-zinc-500">{label}</dt>
+      <dd className={`mt-0.5 font-semibold tabular-nums ${negative ? "text-red-700" : "text-zinc-900"}`}>
+        {negative ? "−" : ""}
+        {formatCents(Math.abs(cents))}
+      </dd>
+    </div>
   );
 }
 

@@ -3,14 +3,14 @@ import { createTransaction } from "@/app/actions/transactions";
 import { TransactionForm } from "@/components/transaction-form";
 import { Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
-import { todayIn } from "@/lib/money";
+import { DATE_RE, todayIn } from "@/lib/money";
 import { getActiveMembers, getCategories } from "@/services/transactions";
 
 export const metadata: Metadata = { title: "Nuevo movimiento · FamilyFinance" };
 
 export default async function NewTransactionPage({ searchParams }: PageProps<"/panel/movimientos/nuevo">) {
   const { membership, familyId } = await requireActiveMemberPage();
-  const { tipo, alcance } = await searchParams;
+  const { tipo, alcance, fecha } = await searchParams;
   const [members, categories] = await Promise.all([getActiveMembers(familyId), getCategories(familyId)]);
 
   return (
@@ -26,7 +26,8 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/p
             type: tipo === "ingreso" ? "INCOME" : "EXPENSE",
             scope: alcance === "compartido" ? "SHARED" : "INDIVIDUAL",
             amount: "",
-            transactionDate: todayIn(membership.family.timezone),
+            transactionDate:
+              typeof fecha === "string" && DATE_RE.test(fecha) ? fecha : todayIn(membership.family.timezone),
             categoryId: "",
             description: "",
             distribute: false,

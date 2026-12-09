@@ -48,6 +48,9 @@ y lo comparte por WhatsApp.
 - El reparto es opcional; si existe, la suma debe ser exactamente el total.
   El total de la familia cuenta el importe una sola vez.
 - Cada edición guarda en la auditoría los valores de antes y después.
+- El **resumen familiar** del inicio suma todos los movimientos del mes, incluidos
+  los privados de cada integrante (solo como total, nunca el detalle).
+- El calendario usa la fecha del movimiento (`transactionDate`), no la de registro.
 - La eliminación (con aprobación) llega en la Fase 5.
 
 ## Estructura
@@ -70,6 +73,7 @@ src/
     actions/categories.ts    Crear, renombrar y borrar categorías
     panel/movimientos/   Lista por mes, nuevo y editar
     panel/categorias/    Categorías de la familia
+    panel/calendario/    Calendario financiero (FullCalendar 6)
   components/            Componentes de interfaz
   lib/
     prisma.ts            Cliente de base de datos
@@ -81,6 +85,7 @@ src/
     validations/         Esquemas Zod
   services/
     transactions.ts      Reglas de visibilidad y edición de movimientos
+    consolidation.ts     Balance familiar: ingresos − gastos, sin duplicar repartos
 ```
 
 ## Progreso
@@ -88,7 +93,7 @@ src/
 - [x] Fase 1 — Fundamentos: proyecto, base de datos, esquema completo, registro e inicio de sesión
 - [x] Fase 2 — Familias, integrantes e invitaciones (código listo; falta activar Gmail)
 - [x] Fase 3 — Movimientos, categorías y distribución
-- [ ] Fase 4 — Consolidación y calendario
+- [x] Fase 4 — Consolidación y calendario
 - [ ] Fase 5 — Permisos y aprobaciones de eliminación
 - [ ] Fase 6 — Reportes, gráficas y pruebas
 - [ ] Fase 7 — Publicación gratuita en Vercel + Neon
