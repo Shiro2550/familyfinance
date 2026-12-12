@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canCreateIn, canManage, canUse, categoryLabel, parentError, toTree } from "@/lib/catalog-rules";
+import { catName, getMessages, pmName } from "@/i18n";
 
 const parent = { userId: "papa", role: "PARENT" as const };
 const hijo = { userId: "hijo", role: "MEMBER" as const };
@@ -60,7 +61,23 @@ describe("grupos (dos niveles)", () => {
     ]);
     expect(tree.map((g) => g.name)).toEqual(["Casa", "Salud"]);
     expect(tree[0].children.map((c) => c.name)).toEqual(["Alquiler", "Seguro"]);
-    expect(categoryLabel({ name: "Seguro", parent: { name: "Casa" } })).toBe("Casa › Seguro");
-    expect(categoryLabel({ name: "Salud", parent: null })).toBe("Salud");
+    const es = getMessages("es");
+    expect(categoryLabel({ name: "Seguro", parent: { name: "Casa" } }, es)).toBe("Casa › Seguro");
+    expect(categoryLabel({ name: "Salud", parent: null }, es)).toBe("Salud");
+  });
+
+  it("traduce las categorías y métodos iniciales, pero no los creados por la familia", () => {
+    const en = getMessages("en");
+    const zh = getMessages("zh");
+    // Creada en español con clave: se ve en el idioma de cada usuario.
+    const seguro = { name: "Seguro", systemKey: "insurance", parent: { name: "Casa", systemKey: "home" } };
+    expect(categoryLabel(seguro, en)).toBe("Home › Insurance");
+    expect(categoryLabel(seguro, zh)).toBe("住房 › 保险");
+    // Creada o renombrada por la familia: siempre su nombre.
+    expect(catName({ name: "Mascotas", systemKey: null }, en)).toBe("Mascotas");
+    expect(pmName({ name: "Efectivo", systemKey: "cash" }, en)).toBe("Cash");
+    expect(pmName({ name: "Banco General", systemKey: null }, zh)).toBe("Banco General");
+    // Una clave desconocida no rompe nada: se usa el nombre guardado.
+    expect(catName({ name: "Viejo", systemKey: "noExiste" }, en)).toBe("Viejo");
   });
 });

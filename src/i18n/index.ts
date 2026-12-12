@@ -8,8 +8,9 @@ import { email, family, home } from "./messages/family";
 import { cal, tx } from "./messages/movements";
 import { privacy, requests } from "./messages/access";
 import { cat as catalog, history, reports } from "./messages/insights";
+import { defaults } from "./messages/defaults";
 
-const sections = { common, errors, nav, settings, auth, join, notFound, home, family, email, tx, cal, requests, privacy, cat: catalog, history, reports };
+const sections = { common, errors, nav, settings, auth, join, notFound, home, family, email, tx, cal, requests, privacy, cat: catalog, history, reports, defaults };
 
 export type Messages = { [K in keyof typeof sections]: (typeof sections)[K]["es"] };
 
@@ -41,4 +42,16 @@ export function translateFieldErrors<K extends string>(
     if (v) out[k] = v.map((m) => translateError(t, m));
   }
   return out;
+}
+
+type Named = { name: string; systemKey?: string | null };
+
+/** Nombre de una categoría: las iniciales (con systemKey) salen en el idioma del usuario. */
+export function catName(c: Named, t: Messages): string {
+  return (c.systemKey && (t.defaults.cat as Record<string, string>)[c.systemKey]) || c.name;
+}
+
+/** Nombre de un método de pago (igual que catName). */
+export function pmName(m: Named, t: Messages): string {
+  return (m.systemKey && (t.defaults.pm as Record<string, string>)[m.systemKey]) || m.name;
 }

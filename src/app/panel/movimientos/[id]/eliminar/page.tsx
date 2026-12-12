@@ -24,7 +24,7 @@ export default async function DeleteTransactionPage({ params }: PageProps<"/pane
   const t = await prisma.transaction.findFirst({
     where: { id, familyId, deletedAt: null },
     include: {
-      category: { select: { name: true, parent: { select: { name: true } } } },
+      category: { select: { name: true, systemKey: true, parent: { select: { name: true, systemKey: true } } } },
       deletionRequests: { where: { status: "PENDING" }, select: { id: true } },
     },
   });
@@ -40,10 +40,10 @@ export default async function DeleteTransactionPage({ params }: PageProps<"/pane
       <Card>
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-4">
           <div>
-            <p className="font-medium text-zinc-900">{t.description || (t.category && categoryLabel(t.category)) || (isIncome ? tr.common.income : tr.common.expense)}</p>
+            <p className="font-medium text-zinc-900">{t.description || (t.category && categoryLabel(t.category, tr)) || (isIncome ? tr.common.income : tr.common.expense)}</p>
             <p className="text-sm text-zinc-500">
               {formatDay(t.transactionDate, locale)} · {t.scope === "SHARED" ? tr.common.shared : tr.common.private}
-              {t.category && t.description ? ` · ${categoryLabel(t.category)}` : ""}
+              {t.category && t.description ? ` · ${categoryLabel(t.category, tr)}` : ""}
             </p>
           </div>
           <p className={`font-semibold tabular-nums ${isIncome ? "text-emerald-700" : "text-red-700"}`}>

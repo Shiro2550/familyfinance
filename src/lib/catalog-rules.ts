@@ -1,4 +1,4 @@
-import type { ErrorKey } from "@/i18n";
+import { type ErrorKey, type Messages, catName } from "@/i18n";
 import type { Locale } from "@/i18n/config";
 import { compareNames } from "@/i18n/format";
 // Reglas de categorías y métodos de pago (funciones puras, fáciles de probar).
@@ -45,9 +45,11 @@ export function parentError(
   return null;
 }
 
-/** "Casa › Seguro" o solo "Supermercado". */
-export function categoryLabel(c: { name: string; parent?: { name: string } | null }): string {
-  return c.parent ? `${c.parent.name} › ${c.name}` : c.name;
+type Named = { name: string; systemKey?: string | null };
+
+/** "Casa › Seguro" o solo "Supermercado", en el idioma del usuario. */
+export function categoryLabel(c: Named & { parent?: Named | null }, t: Messages): string {
+  return c.parent ? `${catName(c.parent, t)} › ${catName(c, t)}` : catName(c, t);
 }
 
 /** Ordena en árbol: cada grupo seguido de sus categorías, por nombre. */

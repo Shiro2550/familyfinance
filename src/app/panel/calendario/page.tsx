@@ -37,7 +37,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
       transactionDate: true,
       createdById: true,
       ownerUserId: true,
-      category: { select: { name: true, parent: { select: { name: true } } } },
+      category: { select: { name: true, systemKey: true, parent: { select: { name: true, systemKey: true } } } },
     },
   });
 
@@ -47,8 +47,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
     type: t.type,
     scope: t.scope,
     cents: toCents(t.amount),
-    label: t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? tr.common.income : tr.common.expense),
-    category: (t.category ? categoryLabel(t.category) : null),
+    label: t.description || (t.category && categoryLabel(t.category, tr)) || (t.type === "INCOME" ? tr.common.income : tr.common.expense),
+    category: (t.category ? categoryLabel(t.category, tr) : null),
     editable: canEditTransaction(t, user.id),
   }));
 

@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_CATEGORY_TREE, DEFAULT_PAYMENT_METHODS } from "@/services/catalog";
+import { DEFAULT_CATEGORIES, DEFAULT_PAYMENT_METHODS } from "@/lib/default-catalog";
 import { audit } from "@/lib/audit";
 import { AccessError, getCurrentUser, requireParent } from "@/lib/dal";
 import { sendInvitationEmail } from "@/lib/email";
@@ -62,7 +62,7 @@ async function getOrigin() {
 
 export async function createFamily(_s: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
-  const { t, locale } = await getT();
+  const { t } = await getT();
   if (user.membership) return { message: t.errors.alreadyInFamily };
 
   const parsed = createFamilySchema.safeParse({ name: formData.get("name") });
@@ -81,14 +81,27 @@ export async function createFamily(_s: FormState, formData: FormData): Promise<F
       });
       // Categorías iniciales (grupo → categorías) y métodos de pago.
       for (const type of ["INCOME", "EXPENSE"] as const) {
-        for (const [group, children] of Object.entries(DEFAULT_CATEGORY_TREE[locale][type])) {
-          const g = await tx.category.create({ data: { familyId: family.id, name: group, type } });
+        // Se guarda la clave (para traducirla al mostrarla) y el nombre en el idioma de quien la crea.
+        for (const [group, children] of DEFAULT_CATEGORIES[type]) {
+          const g = await tx.category.create({
+            data: { familyId: family.id, name: t.defaults.cat[group], systemKey: group, type },
+          });
           if (children.length) {
-            await tx.category.createMany({ data: children.map((name) => ({ familyId: family.id, name, type, parentId: g.id })) });
+            await tx.category.createMany({
+              data: children.map((key) => ({
+                familyId: family.id,
+                name: t.defaults.cat[key],
+                systemKey: key,
+                type,
+                parentId: g.id,
+              })),
+            });
           }
         }
       }
-      await tx.paymentMethod.createMany({ data: DEFAULT_PAYMENT_METHODS[locale].map((name) => ({ familyId: family.id, name })) });
+      await tx.paymentMethod.createMany({
+        data: DEFAULT_PAYMENT_METHODS.map((key) => ({ familyId: family.id, name: t.defaults.pm[key], systemKey: key })),
+      });
       await audit(tx, {
         familyId: family.id,
         actorId: user.id,

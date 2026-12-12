@@ -19,8 +19,8 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/p
   const { t } = await getT();
   const [members, categories, paymentMethods, counterparties] = await Promise.all([
     getActiveMembers(familyId),
-    getUsableCategories(familyId, user.id),
-    getUsablePaymentMethods(familyId, user.id),
+    getUsableCategories(familyId, user.id, t),
+    getUsablePaymentMethods(familyId, user.id, t),
     getCounterpartySuggestions(familyId, user.id),
   ]);
 

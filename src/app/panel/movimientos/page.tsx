@@ -8,6 +8,7 @@ import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, formatCents, monthRange, shiftMonth, toCents, todayIn } from "@/lib/money";
 import { formatDay, formatMonth } from "@/i18n/format";
 import { getT } from "@/i18n/server";
+import { pmName } from "@/i18n";
 import { prisma } from "@/lib/prisma";
 import { canRequestDeletion } from "@/services/deletions";
 import { canEditTransaction, getVisibleWhere } from "@/services/transactions";
@@ -34,8 +35,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
   const ok = OK_MESSAGES[str(sp.ok)];
   const q = str(sp.q).trim().slice(0, 100);
   const [categories, methods] = await Promise.all([
-    getUsableCategories(familyId, user.id),
-    getUsablePaymentMethods(familyId, user.id),
+    getUsableCategories(familyId, user.id, tr),
+    getUsablePaymentMethods(familyId, user.id, tr),
   ]);
   const cat = categories.find((c) => c.id === str(sp.cat));
   const metodo = methods.find((m) => m.id === str(sp.metodo));
@@ -75,8 +76,8 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
       createdById: true,
       ownerUserId: true,
       counterparty: true,
-      category: { select: { name: true, parent: { select: { name: true } } } },
-      paymentMethod: { select: { name: true } },
+      category: { select: { name: true, systemKey: true, parent: { select: { name: true, systemKey: true } } } },
+      paymentMethod: { select: { name: true, systemKey: true } },
       createdBy: { select: { name: true } },
       owner: { select: { name: true } },
       deletionRequests: { where: { status: "PENDING" }, select: { id: true } },
@@ -216,17 +217,17 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                 <li key={t.id} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-zinc-900">
-                      {t.description || (t.category && categoryLabel(t.category)) || t.counterparty || (isIncome ? tr.common.income : tr.common.expense)}
+                      {t.description || (t.category && categoryLabel(t.category, tr)) || t.counterparty || (isIncome ? tr.common.income : tr.common.expense)}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500">
                       <span>{formatDay(t.transactionDate, locale)}</span>
-                      {t.description && t.category && <span>· {categoryLabel(t.category)}</span>}
+                      {t.description && t.category && <span>· {categoryLabel(t.category, tr)}</span>}
                       {t.counterparty && (t.description || t.category) && (
                         <span>
                           · {isIncome ? tr.tx.from : tr.tx.to}: <span className="text-zinc-700">{t.counterparty}</span>
                         </span>
                       )}
-                      {t.paymentMethod && <span>· {t.paymentMethod.name}</span>}
+                      {t.paymentMethod && <span>· {pmName(t.paymentMethod, tr)}</span>}
                       {t.scope === "SHARED" ? (
                         <Badge tone="sky">{tr.tx.sharedBy(t.createdById === user.id ? tr.common.you : t.createdBy.name)}</Badge>
                       ) : t.ownerUserId === user.id ? (

@@ -85,7 +85,7 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
         amount: true,
         description: true,
         transactionDate: true,
-        category: { select: { name: true, parent: { select: { name: true } } } },
+        category: { select: { name: true, systemKey: true, parent: { select: { name: true, systemKey: true } } } },
       },
     }),
   ]);
@@ -174,7 +174,7 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
                 <li key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-zinc-900">
-                      {t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? tr.common.income : tr.common.expense)}
+                      {t.description || (t.category && categoryLabel(t.category, tr)) || (t.type === "INCOME" ? tr.common.income : tr.common.expense)}
                     </p>
                     <p className="text-xs text-zinc-500">
                       {formatDay(t.transactionDate, locale)} · {t.scope === "SHARED" ? tr.common.shared : tr.common.private}

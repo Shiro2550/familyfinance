@@ -32,8 +32,8 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
 
   const [activeMembers, categories, paymentMethods, counterparties] = await Promise.all([
     getActiveMembers(familyId),
-    getUsableCategories(familyId, user.id),
-    getUsablePaymentMethods(familyId, user.id),
+    getUsableCategories(familyId, user.id, tr),
+    getUsablePaymentMethods(familyId, user.id, tr),
     getCounterpartySuggestions(familyId, user.id),
   ]);
 

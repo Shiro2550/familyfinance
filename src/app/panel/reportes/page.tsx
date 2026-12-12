@@ -46,9 +46,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
   const [owners, trend, expenses, incomes, methods, payees, payers, shares] = await Promise.all([
     getReportableOwners(familyId, user.id),
     getMonthlyTrend(familyId, subject, month, 6),
-    getByCategory(familyId, subject, month, "EXPENSE"),
-    getByCategory(familyId, subject, month, "INCOME"),
-    getByPaymentMethod(familyId, subject, month, "EXPENSE"),
+    getByCategory(familyId, subject, month, "EXPENSE", t),
+    getByCategory(familyId, subject, month, "INCOME", t),
+    getByPaymentMethod(familyId, subject, month, "EXPENSE", t),
     getByCounterparty(familyId, subject, month, "EXPENSE"),
     getByCounterparty(familyId, subject, month, "INCOME"),
     subject.kind === "family" ? getAllocationShares(familyId, month) : Promise.resolve([]),

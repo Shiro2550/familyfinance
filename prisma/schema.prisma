@@ -159,6 +159,9 @@ model Category {
   ownerUserId String?
   parentId    String?
   name        String
+  /// Clave de una categoría inicial (src/lib/default-catalog.ts): el nombre se
+  /// traduce al mostrarlo. Nula en las creadas o renombradas por la familia.
+  systemKey   String?
   type        TransactionType
   color       String?
   createdAt   DateTime        @default(now())
@@ -179,6 +182,8 @@ model PaymentMethod {
   familyId    String
   ownerUserId String?
   name        String
+  /// Igual que en Category: clave de un método inicial, o nula.
+  systemKey   String?
   createdAt   DateTime @default(now())
 
   family       Family        @relation(fields: [familyId], references: [id], onDelete: Cascade)

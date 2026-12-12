@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { dateToInput, monthRange, shiftMonth, toCents } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
+import { type Messages, catName, pmName } from "@/i18n";
 import { getViewableOwnerIds } from "@/services/permissions";
 
 // Reportes (RF-13). Mismas reglas de privacidad que el resto de la app:
@@ -95,7 +96,9 @@ export async function getByCategory(
   s: ReportSubject,
   month: string,
   type: "INCOME" | "EXPENSE",
+  t?: Messages,
 ): Promise<GroupRow[]> {
+  const nameOf = (c: { name: string; systemKey: string | null }) => (t ? catName(c, t) : c.name);
   const { start, end } = monthRange(month);
   const groups = await prisma.transaction.groupBy({
     by: ["categoryId"],
@@ -107,7 +110,12 @@ export async function getByCategory(
     (
       await prisma.category.findMany({
         where: { id: { in: ids }, familyId },
-        select: { id: true, name: true, parent: { select: { id: true, name: true } } },
+        select: {
+          id: true,
+          name: true,
+          systemKey: true,
+          parent: { select: { id: true, name: true, systemKey: true } },
+        },
       })
     ).map((c) => [c.id, c]),
   );
@@ -117,10 +125,10 @@ export async function getByCategory(
     const cents = g._sum.amount ? toCents(g._sum.amount) : 0;
     const c = g.categoryId ? cats.get(g.categoryId) : undefined;
     const key = c ? (c.parent?.id ?? c.id) : "none";
-    const name = c ? (c.parent?.name ?? c.name) : REPORT_KEYS.uncategorized;
+    const name = c ? nameOf(c.parent ?? c) : REPORT_KEYS.uncategorized;
     const entry = byGroup.get(key) ?? { name, cents: 0, children: new Map<string, number>() };
     entry.cents += cents;
-    const child = c?.parent ? c.name : REPORT_KEYS.general;
+    const child = c?.parent ? nameOf(c) : REPORT_KEYS.general;
     entry.children.set(child, (entry.children.get(child) ?? 0) + cents);
     byGroup.set(key, entry);
   }
@@ -138,7 +146,13 @@ export async function getByCategory(
 }
 
 /** Totales por método de pago. */
-export async function getByPaymentMethod(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+export async function getByPaymentMethod(
+  familyId: string,
+  s: ReportSubject,
+  month: string,
+  type: "INCOME" | "EXPENSE",
+  t?: Messages,
+) {
   const { start, end } = monthRange(month);
   const groups = await prisma.transaction.groupBy({
     by: ["paymentMethodId"],
@@ -147,9 +161,12 @@ export async function getByPaymentMethod(familyId: string, s: ReportSubject, mon
   });
   const ids = groups.map((g) => g.paymentMethodId).filter((id): id is string => id !== null);
   const names = new Map(
-    (await prisma.paymentMethod.findMany({ where: { id: { in: ids }, familyId }, select: { id: true, name: true } })).map(
-      (m) => [m.id, m.name],
-    ),
+    (
+      await prisma.paymentMethod.findMany({
+        where: { id: { in: ids }, familyId },
+        select: { id: true, name: true, systemKey: true },
+      })
+    ).map((m) => [m.id, t ? pmName(m, t) : m.name]),
   );
   return withShares(
     groups.map((g) => ({

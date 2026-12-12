@@ -51,7 +51,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/panel/s
             ownerUserId: true,
             createdById: true,
             deletedAt: true,
-            category: { select: { name: true, parent: { select: { name: true } } } },
+            category: { select: { name: true, systemKey: true, parent: { select: { name: true, systemKey: true } } } },
           },
         },
       },
@@ -73,7 +73,7 @@ export default async function RequestsPage({ searchParams }: PageProps<"/panel/s
       <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-zinc-900">
-            {t.description || (t.category && categoryLabel(t.category)) || (isIncome ? tr.common.income : tr.common.expense)}{" "}
+            {t.description || (t.category && categoryLabel(t.category, tr)) || (isIncome ? tr.common.income : tr.common.expense)}{" "}
             <span className={`tabular-nums ${isIncome ? "text-emerald-700" : "text-red-700"}`}>
               {isIncome ? "+" : "−"}
               {formatCents(toCents(t.amount))}

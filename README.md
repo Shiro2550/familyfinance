@@ -27,7 +27,7 @@ Para ver la base de datos en el navegador: `npm run db:studio`.
 ## Pruebas
 
 ```bash
-npm test                 # 69 pruebas (unitarias + integración)
+npm test                 # 70 pruebas (unitarias + integración)
 ```
 
 - **Unitarias** (`tests/unit/`): dinero en centavos, reparto exacto, reglas de
@@ -95,8 +95,10 @@ navegador, y se puede cambiar con el selector bajo el formulario.
   `zh`, y TypeScript avisa si falta una clave en algún idioma.
 - Los errores de validación se guardan como claves (`"emailInvalid"`) y se
   traducen al mostrarlos.
-- Las categorías y métodos de pago iniciales se crean en el idioma de quien
-  crea la familia. Después son datos normales y no cambian con el idioma.
+- Las categorías y métodos de pago iniciales (Casa, Seguro, Efectivo…) se ven en
+  el idioma de cada usuario: se guardan con una clave fija (`systemKey`, ver
+  `src/lib/default-catalog.ts`). Si alguien renombra una, o crea una nueva, se
+  queda con el nombre que escribió.
 - El dinero se muestra siempre en USD con el formato de Panamá.
 
 ## Invitaciones y correo

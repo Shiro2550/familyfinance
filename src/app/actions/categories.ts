@@ -98,7 +98,8 @@ export async function renameCategory(_s: FormState, formData: FormData): Promise
       const c = await tx.category.findFirst({ where: { id: parsed.data.id, familyId } });
       if (!c || !canManage(c, me)) throw new AccessError("catCantRename");
       if (c.name === parsed.data.name) return;
-      await tx.category.update({ where: { id: c.id }, data: { name: parsed.data.name } });
+      // Al renombrarla deja de traducirse: se queda con el nombre escrito.
+      await tx.category.update({ where: { id: c.id }, data: { name: parsed.data.name, systemKey: null } });
       await audit(tx, {
         familyId,
         actorId: user.id,
@@ -176,7 +177,7 @@ export async function renamePaymentMethod(_s: FormState, formData: FormData): Pr
       const m = await tx.paymentMethod.findFirst({ where: { id: parsed.data.id, familyId } });
       if (!m || !canManage(m, me)) throw new AccessError("pmCantRename");
       if (m.name === parsed.data.name) return;
-      await tx.paymentMethod.update({ where: { id: m.id }, data: { name: parsed.data.name } });
+      await tx.paymentMethod.update({ where: { id: m.id }, data: { name: parsed.data.name, systemKey: null } });
       await audit(tx, {
         familyId,
         actorId: user.id,
