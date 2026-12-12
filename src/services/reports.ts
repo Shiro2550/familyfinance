@@ -1,17 +1,17 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
 import { dateToInput, monthRange, shiftMonth, toCents } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { type Messages, catName, pmName } from "@/i18n";
 import { getViewableOwnerIds } from "@/services/permissions";
 
-// Reportes (RF-13). Mismas reglas de privacidad que el resto de la app:
-// - "familia": la evolución mensual suma todo (como el resumen del inicio),
-//   pero el desglose por categoría usa SOLO compartidos, para no revelar en
-//   qué gasta cada integrante en privado.
-// - "mio": mis movimientos privados.
-// - otra persona: sus movimientos privados, solo con permiso vigente de
-//   consulta de REPORTES (canViewReports), validado aquí en el servidor.
+// Reportes (RF-13):
+// - "familia": TODOS los movimientos de la familia (compartidos y los "Solo
+//   mío" de cada integrante), en los totales y en todos los desgloses. Son
+//   sumas: no dicen de quién es cada movimiento privado.
+// - "mio": lo que es de esa persona = sus "Solo mío" + su parte de los
+//   compartidos (según el reparto) + los compartidos sin reparto que registró.
+// - otra persona: lo mismo, solo con permiso vigente de consulta de REPORTES
+//   (canViewReports), validado aquí en el servidor.
 
 export type ReportSubject =
   | { kind: "family" }
@@ -23,51 +23,140 @@ export async function resolveSubject(
   vista: string | undefined,
 ): Promise<ReportSubject | null> {
   if (!vista || vista === "familia") return { kind: "family" };
-  if (vista === "mio") return { kind: "owner", ownerUserId: user.id, name: user.name, isMe: true };
+  if (vista === "mio")
+    return { kind: "owner", ownerUserId: user.id, name: user.name, isMe: true };
   const allowed = await getViewableOwnerIds(familyId, user.id, "reports");
   if (!allowed.includes(vista)) return null;
-  const owner = await prisma.user.findUnique({ where: { id: vista }, select: { name: true } });
-  return owner ? { kind: "owner", ownerUserId: vista, name: owner.name, isMe: false } : null;
+  const owner = await prisma.user.findUnique({
+    where: { id: vista },
+    select: { name: true },
+  });
+  return owner
+    ? { kind: "owner", ownerUserId: vista, name: owner.name, isMe: false }
+    : null;
 }
 
 /** Personas cuyos reportes puede ver el usuario (además de los suyos). */
 export async function getReportableOwners(familyId: string, userId: string) {
   const ids = await getViewableOwnerIds(familyId, userId, "reports");
   if (ids.length === 0) return [];
-  return prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  return prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
 }
 
-function baseWhere(familyId: string, s: ReportSubject): Prisma.TransactionWhereInput {
-  return s.kind === "family"
-    ? { familyId, deletedAt: null }
-    : { familyId, deletedAt: null, scope: "INDIVIDUAL", ownerUserId: s.ownerUserId };
+/** Un movimiento del periodo con el importe que le corresponde al sujeto del reporte. */
+type ReportRow = {
+  type: "INCOME" | "EXPENSE";
+  cents: number;
+  transactionDate: Date;
+  categoryId: string | null;
+  paymentMethodId: string | null;
+  counterparty: string | null;
+};
+
+const ROW_SELECT = {
+  type: true,
+  amount: true,
+  transactionDate: true,
+  categoryId: true,
+  paymentMethodId: true,
+  counterparty: true,
+} as const;
+
+/**
+ * Movimientos del periodo para el reporte, ya con su importe:
+ * - familia: todos, por su importe completo.
+ * - una persona: sus "Solo mío" (completos), su parte de los compartidos con
+ *   reparto y los compartidos sin reparto que registró ella (completos).
+ */
+async function loadRows(
+  familyId: string,
+  s: ReportSubject,
+  start: Date,
+  end: Date,
+  type?: "INCOME" | "EXPENSE",
+): Promise<ReportRow[]> {
+  const base = {
+    familyId,
+    deletedAt: null,
+    transactionDate: { gte: start, lt: end },
+    ...(type ? { type } : {}),
+  };
+  if (s.kind === "family") {
+    const rows = await prisma.transaction.findMany({
+      where: base,
+      select: ROW_SELECT,
+    });
+    return rows.map(({ amount, ...r }) => ({ ...r, cents: toCents(amount) }));
+  }
+  const me = s.ownerUserId;
+  const rows = await prisma.transaction.findMany({
+    where: {
+      ...base,
+      OR: [
+        { scope: "INDIVIDUAL", ownerUserId: me },
+        { scope: "SHARED", allocations: { some: { userId: me } } },
+        { scope: "SHARED", allocations: { none: {} }, createdById: me },
+      ],
+    },
+    select: {
+      ...ROW_SELECT,
+      scope: true,
+      allocations: { where: { userId: me }, select: { amount: true } },
+    },
+  });
+  return rows.map(({ amount, scope, allocations, ...r }) => ({
+    ...r,
+    cents: toCents(
+      scope === "SHARED" && allocations.length ? allocations[0].amount : amount,
+    ),
+  }));
 }
 
-function categoryWhere(familyId: string, s: ReportSubject): Prisma.TransactionWhereInput {
-  return s.kind === "family" ? { familyId, deletedAt: null, scope: "SHARED" } : baseWhere(familyId, s);
+/** Suma los importes por una clave (null = sin dato). */
+function sumBy(rows: ReportRow[], key: (r: ReportRow) => string | null) {
+  const m = new Map<string | null, number>();
+  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + r.cents);
+  return m;
 }
 
-export type MonthPoint = { month: string; incomeCents: number; expenseCents: number; balanceCents: number };
+export type MonthPoint = {
+  month: string;
+  incomeCents: number;
+  expenseCents: number;
+  balanceCents: number;
+};
 
 /** Ingresos y gastos de los últimos `months` meses terminando en `lastMonth`. */
-export async function getMonthlyTrend(familyId: string, s: ReportSubject, lastMonth: string, months = 6) {
-  const list = Array.from({ length: months }, (_, i) => shiftMonth(lastMonth, i - months + 1));
+export async function getMonthlyTrend(
+  familyId: string,
+  s: ReportSubject,
+  lastMonth: string,
+  months = 6,
+) {
+  const list = Array.from({ length: months }, (_, i) =>
+    shiftMonth(lastMonth, i - months + 1),
+  );
   const start = monthRange(list[0]).start;
   const end = monthRange(lastMonth).end;
-  const rows = await prisma.transaction.findMany({
-    where: { ...baseWhere(familyId, s), transactionDate: { gte: start, lt: end } },
-    select: { type: true, amount: true, transactionDate: true },
-  });
+  const rows = await loadRows(familyId, s, start, end);
   const byMonth = new Map<string, MonthPoint>(
-    list.map((m) => [m, { month: m, incomeCents: 0, expenseCents: 0, balanceCents: 0 }]),
+    list.map((m) => [
+      m,
+      { month: m, incomeCents: 0, expenseCents: 0, balanceCents: 0 },
+    ]),
   );
   for (const r of rows) {
     const p = byMonth.get(dateToInput(r.transactionDate).slice(0, 7));
     if (!p) continue;
-    if (r.type === "INCOME") p.incomeCents += toCents(r.amount);
-    else p.expenseCents += toCents(r.amount);
+    if (r.type === "INCOME") p.incomeCents += r.cents;
+    else p.expenseCents += r.cents;
   }
-  for (const p of byMonth.values()) p.balanceCents = p.incomeCents - p.expenseCents;
+  for (const p of byMonth.values())
+    p.balanceCents = p.incomeCents - p.expenseCents;
   return list.map((m) => byMonth.get(m)!);
 }
 
@@ -98,14 +187,18 @@ export async function getByCategory(
   type: "INCOME" | "EXPENSE",
   t?: Messages,
 ): Promise<GroupRow[]> {
-  const nameOf = (c: { name: string; systemKey: string | null }) => (t ? catName(c, t) : c.name);
+  const nameOf = (c: { name: string; systemKey: string | null }) =>
+    t ? catName(c, t) : c.name;
   const { start, end } = monthRange(month);
-  const groups = await prisma.transaction.groupBy({
-    by: ["categoryId"],
-    where: { ...categoryWhere(familyId, s), type, transactionDate: { gte: start, lt: end } },
-    _sum: { amount: true },
-  });
-  const ids = groups.map((g) => g.categoryId).filter((id): id is string => id !== null);
+  const groups = [
+    ...sumBy(
+      await loadRows(familyId, s, start, end, type),
+      (r) => r.categoryId,
+    ),
+  ].map(([categoryId, cents]) => ({ categoryId, cents }));
+  const ids = groups
+    .map((g) => g.categoryId)
+    .filter((id): id is string => id !== null);
   const cats = new Map(
     (
       await prisma.category.findMany({
@@ -120,13 +213,20 @@ export async function getByCategory(
     ).map((c) => [c.id, c]),
   );
 
-  const byGroup = new Map<string, { name: string; cents: number; children: Map<string, number> }>();
+  const byGroup = new Map<
+    string,
+    { name: string; cents: number; children: Map<string, number> }
+  >();
   for (const g of groups) {
-    const cents = g._sum.amount ? toCents(g._sum.amount) : 0;
+    const cents = g.cents;
     const c = g.categoryId ? cats.get(g.categoryId) : undefined;
     const key = c ? (c.parent?.id ?? c.id) : "none";
     const name = c ? nameOf(c.parent ?? c) : REPORT_KEYS.uncategorized;
-    const entry = byGroup.get(key) ?? { name, cents: 0, children: new Map<string, number>() };
+    const entry = byGroup.get(key) ?? {
+      name,
+      cents: 0,
+      children: new Map<string, number>(),
+    };
     entry.cents += cents;
     const child = c?.parent ? nameOf(c) : REPORT_KEYS.general;
     entry.children.set(child, (entry.children.get(child) ?? 0) + cents);
@@ -138,10 +238,21 @@ export async function getByCategory(
     .filter((e) => e.cents > 0)
     .sort((x, y) => y.cents - x.cents || x.name.localeCompare(y.name, "es"))
     .map((e) => {
-      const kids = [...e.children.entries()].map(([name, cents]) => ({ name, cents }));
+      const kids = [...e.children.entries()].map(([name, cents]) => ({
+        name,
+        cents,
+      }));
       // Si el grupo solo tiene la fila general no hace falta detalle.
-      const children = kids.length === 1 && kids[0].name === REPORT_KEYS.general ? [] : withShares(kids);
-      return { name: e.name, cents: e.cents, share: total ? e.cents / total : 0, children };
+      const children =
+        kids.length === 1 && kids[0].name === REPORT_KEYS.general
+          ? []
+          : withShares(kids);
+      return {
+        name: e.name,
+        cents: e.cents,
+        share: total ? e.cents / total : 0,
+        children,
+      };
     });
 }
 
@@ -154,12 +265,15 @@ export async function getByPaymentMethod(
   t?: Messages,
 ) {
   const { start, end } = monthRange(month);
-  const groups = await prisma.transaction.groupBy({
-    by: ["paymentMethodId"],
-    where: { ...categoryWhere(familyId, s), type, transactionDate: { gte: start, lt: end } },
-    _sum: { amount: true },
-  });
-  const ids = groups.map((g) => g.paymentMethodId).filter((id): id is string => id !== null);
+  const groups = [
+    ...sumBy(
+      await loadRows(familyId, s, start, end, type),
+      (r) => r.paymentMethodId,
+    ),
+  ].map(([paymentMethodId, cents]) => ({ paymentMethodId, cents }));
+  const ids = groups
+    .map((g) => g.paymentMethodId)
+    .filter((id): id is string => id !== null);
   const names = new Map(
     (
       await prisma.paymentMethod.findMany({
@@ -170,25 +284,43 @@ export async function getByPaymentMethod(
   );
   return withShares(
     groups.map((g) => ({
-      name: g.paymentMethodId ? (names.get(g.paymentMethodId) ?? "—") : REPORT_KEYS.unspecified,
-      cents: g._sum.amount ? toCents(g._sum.amount) : 0,
+      name: g.paymentMethodId
+        ? (names.get(g.paymentMethodId) ?? "—")
+        : REPORT_KEYS.unspecified,
+      cents: g.cents,
     })),
   );
 }
 
 /** Totales por "Para / De quién" (los 10 mayores; el resto se suma en REPORT_KEYS.others). */
-export async function getByCounterparty(familyId: string, s: ReportSubject, month: string, type: "INCOME" | "EXPENSE") {
+export async function getByCounterparty(
+  familyId: string,
+  s: ReportSubject,
+  month: string,
+  type: "INCOME" | "EXPENSE",
+) {
   const { start, end } = monthRange(month);
-  const groups = await prisma.transaction.groupBy({
-    by: ["counterparty"],
-    where: { ...categoryWhere(familyId, s), type, counterparty: { not: null }, transactionDate: { gte: start, lt: end } },
-    _sum: { amount: true },
-  });
-  const rows = withShares(groups.map((g) => ({ name: g.counterparty ?? "—", cents: g._sum.amount ? toCents(g._sum.amount) : 0 })));
+  const rows = withShares(
+    [
+      ...sumBy(
+        await loadRows(familyId, s, start, end, type),
+        (r) => r.counterparty,
+      ),
+    ]
+      .filter(([name]) => name !== null)
+      .map(([name, cents]) => ({ name: name!, cents })),
+  );
   if (rows.length <= 10) return rows;
   const rest = rows.slice(10).reduce((a, r) => a + r.cents, 0);
-  return withShares([...rows.slice(0, 10), { name: REPORT_KEYS.others, cents: rest }]).sort((x, y) =>
-    x.name === REPORT_KEYS.others ? 1 : y.name === REPORT_KEYS.others ? -1 : y.cents - x.cents,
+  return withShares([
+    ...rows.slice(0, 10),
+    { name: REPORT_KEYS.others, cents: rest },
+  ]).sort((x, y) =>
+    x.name === REPORT_KEYS.others
+      ? 1
+      : y.name === REPORT_KEYS.others
+        ? -1
+        : y.cents - x.cents,
   );
 }
 
@@ -198,7 +330,15 @@ export async function getAllocationShares(familyId: string, month: string) {
   const [groups, unallocated] = await Promise.all([
     prisma.transactionAllocation.groupBy({
       by: ["userId"],
-      where: { transaction: { familyId, deletedAt: null, scope: "SHARED", type: "EXPENSE", transactionDate: { gte: start, lt: end } } },
+      where: {
+        transaction: {
+          familyId,
+          deletedAt: null,
+          scope: "SHARED",
+          type: "EXPENSE",
+          transactionDate: { gte: start, lt: end },
+        },
+      },
       _sum: { amount: true },
     }),
     prisma.transaction.aggregate({
@@ -214,17 +354,28 @@ export async function getAllocationShares(familyId: string, month: string) {
     }),
   ]);
   const users = new Map(
-    (await prisma.user.findMany({ where: { id: { in: groups.map((g) => g.userId) } }, select: { id: true, name: true } })).map(
-      (u) => [u.id, u.name],
-    ),
+    (
+      await prisma.user.findMany({
+        where: { id: { in: groups.map((g) => g.userId) } },
+        select: { id: true, name: true },
+      })
+    ).map((u) => [u.id, u.name]),
   );
-  const rows = groups.map((g) => ({ name: users.get(g.userId) ?? "—", cents: g._sum.amount ? toCents(g._sum.amount) : 0 }));
-  const sinRepartir = unallocated._sum.amount ? toCents(unallocated._sum.amount) : 0;
-  if (sinRepartir > 0) rows.push({ name: REPORT_KEYS.unallocated, cents: sinRepartir });
+  const rows = groups.map((g) => ({
+    name: users.get(g.userId) ?? "—",
+    cents: g._sum.amount ? toCents(g._sum.amount) : 0,
+  }));
+  const sinRepartir = unallocated._sum.amount
+    ? toCents(unallocated._sum.amount)
+    : 0;
+  if (sinRepartir > 0)
+    rows.push({ name: REPORT_KEYS.unallocated, cents: sinRepartir });
   return withShares(rows);
 }
 
-export function withShares(rows: { name: string; cents: number }[]): CategoryRow[] {
+export function withShares(
+  rows: { name: string; cents: number }[],
+): CategoryRow[] {
   const total = rows.reduce((s, r) => s + r.cents, 0);
   return rows
     .filter((r) => r.cents > 0)

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { getByCategory, resolveSubject } from "@/services/reports";
+import { getByCategory, getMonthlyTrend, resolveSubject } from "@/services/reports";
 import { getViewableOwnerIds } from "@/services/permissions";
 import { visibleTransactionsWhere } from "@/services/transactions";
 import { makeFamily, makeUser, resetDb } from "./helpers";
@@ -107,10 +107,35 @@ describe("privacidad y permisos", () => {
     expect(await resolveSubject(familyId, luis, ana.id)).toMatchObject({ kind: "owner", ownerUserId: ana.id });
   });
 
-  it("el desglose familiar por categoría no revela privados", async () => {
+  it("el reporte de la familia incluye todo, también los privados (solo como sumas)", async () => {
     const cat = await prisma.category.create({ data: { familyId, name: "Salud", type: "EXPENSE" } });
     await prisma.transaction.updateMany({ where: { description: "privado-ana" }, data: { categoryId: cat.id } });
     const rows = await getByCategory(familyId, { kind: "family" }, "2026-12", "EXPENSE");
-    expect(rows.map((r) => r.name)).not.toContain("Salud");
+    expect(rows.find((r) => r.name === "Salud")?.cents).toBe(1000);
+    const [dic] = (await getMonthlyTrend(familyId, { kind: "family" }, "2026-12", 1)).slice(-1);
+    expect(dic.expenseCents).toBe(3000); // 2 privados + 1 compartido; nada de la otra familia
+  });
+
+  it("mis movimientos: mis privados, mi parte de los compartidos y los sin reparto que registré", async () => {
+    // Luis registra un compartido de $30 repartido: Ana $20, Luis $10.
+    await prisma.transaction.create({
+      data: {
+        familyId,
+        createdById: luis.id,
+        type: "EXPENSE",
+        scope: "SHARED",
+        amount: "30",
+        description: "repartido",
+        transactionDate: new Date("2026-12-11T00:00:00Z"),
+        allocations: { create: [{ userId: ana.id, amount: "20" }, { userId: luis.id, amount: "10" }] },
+      },
+    });
+    const mine = async (u: U) => {
+      const s = { kind: "owner" as const, ownerUserId: u.id, name: u.name, isMe: true };
+      return (await getMonthlyTrend(familyId, s, "2026-12", 1))[0].expenseCents;
+    };
+    expect(await mine(ana)).toBe(3000); // privado 10 + su parte 20
+    expect(await mine(luis)).toBe(2000); // privado 10 + su parte 10 (no los 30 que registró)
+    expect(await mine(papa)).toBe(1000); // el compartido sin reparto que registró
   });
 });

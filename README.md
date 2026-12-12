@@ -27,7 +27,7 @@ Para ver la base de datos en el navegador: `npm run db:studio`.
 ## Pruebas
 
 ```bash
-npm test                 # 70 pruebas (unitarias + integración)
+npm test                 # 71 pruebas (unitarias + integración)
 ```
 
 - **Unitarias** (`tests/unit/`): dinero en centavos, reparto exacto, reglas de
@@ -137,9 +137,11 @@ y lo comparte por WhatsApp.
   movimientos permite buscar por persona y filtrar por categoría o método.
 - **Reportes:** evolución de 6 meses (Recharts), gastos e ingresos por categoría y
   reparto de los compartidos, además de totales por grupo, por método de pago y
-  por persona («¿A quién se pagó?»). La vista "Familia" suma todo en la evolución, pero los
-  desgloses usan solo compartidos para no revelar gastos privados. Para ver los
-  reportes de otra persona hace falta su permiso de reportes.
+  por persona («¿A quién se pagó?»). La vista "Familia" incluye todos los movimientos
+  (también los «Solo mío» de cada uno, solo como sumas). "Mis movimientos" = mis
+  «Solo mío» + mi parte de los compartidos según el reparto + los compartidos sin
+  reparto que registré. Para ver los reportes de otra persona hace falta su
+  permiso de reportes.
 
 ## Publicar gratis (Vercel + Neon)
 

@@ -3,7 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { MonthNav } from "@/components/month-nav";
-import { EXPENSE_COLOR, INCOME_COLOR, TrendChart } from "@/components/report-charts";
+import {
+  EXPENSE_COLOR,
+  INCOME_COLOR,
+  TrendChart,
+} from "@/components/report-charts";
 import { Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, formatCents, todayIn } from "@/lib/money";
@@ -30,31 +34,40 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 const MUTED = "#a1a1aa";
 
-export default async function ReportsPage({ searchParams }: PageProps<"/panel/reportes">) {
+export default async function ReportsPage({
+  searchParams,
+}: PageProps<"/panel/reportes">) {
   const { user, membership, familyId } = await requireActiveMemberPage();
   const sp = await searchParams;
   const { t, locale } = await getT();
   const R = t.reports;
   const fx = { t, locale };
-  const month = typeof sp.mes === "string" && MONTH_RE.test(sp.mes) ? sp.mes : todayIn(membership.family.timezone).slice(0, 7);
+  const month =
+    typeof sp.mes === "string" && MONTH_RE.test(sp.mes)
+      ? sp.mes
+      : todayIn(membership.family.timezone).slice(0, 7);
   const vista = typeof sp.vista === "string" ? sp.vista : "familia";
 
   // Sin permiso vigente de reportes → 404 (no revela si la persona existe).
   const subject = await resolveSubject(familyId, user, vista);
   if (!subject) notFound();
 
-  const [owners, trend, expenses, incomes, methods, payees, payers, shares] = await Promise.all([
-    getReportableOwners(familyId, user.id),
-    getMonthlyTrend(familyId, subject, month, 6),
-    getByCategory(familyId, subject, month, "EXPENSE", t),
-    getByCategory(familyId, subject, month, "INCOME", t),
-    getByPaymentMethod(familyId, subject, month, "EXPENSE", t),
-    getByCounterparty(familyId, subject, month, "EXPENSE"),
-    getByCounterparty(familyId, subject, month, "INCOME"),
-    subject.kind === "family" ? getAllocationShares(familyId, month) : Promise.resolve([]),
-  ]);
+  const [owners, trend, expenses, incomes, methods, payees, payers, shares] =
+    await Promise.all([
+      getReportableOwners(familyId, user.id),
+      getMonthlyTrend(familyId, subject, month, 6),
+      getByCategory(familyId, subject, month, "EXPENSE", t),
+      getByCategory(familyId, subject, month, "INCOME", t),
+      getByPaymentMethod(familyId, subject, month, "EXPENSE", t),
+      getByCounterparty(familyId, subject, month, "EXPENSE"),
+      getByCounterparty(familyId, subject, month, "INCOME"),
+      subject.kind === "family"
+        ? getAllocationShares(familyId, month)
+        : Promise.resolve([]),
+    ]);
 
-  const href = (m: string, v = vista) => `/panel/reportes?vista=${encodeURIComponent(v)}&mes=${m}`;
+  const href = (m: string, v = vista) =>
+    `/panel/reportes?vista=${encodeURIComponent(v)}&mes=${m}`;
   const current = trend[trend.length - 1];
   const chartData = trend.map((p) => ({
     label: formatShortMonth(p.month, locale),
@@ -67,14 +80,19 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
     ...owners.map((o) => ({ v: o.id, label: o.name })),
   ];
   const family = subject.kind === "family";
-  const who = family ? R.whoFamily : subject.isMe ? R.whoMine : R.whoOther(subject.name);
-  const sharedNote = family ? R.sharedOnly : undefined;
+  const who = family
+    ? R.whoFamily
+    : subject.isMe
+      ? R.whoMine
+      : R.whoOther(subject.name);
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">{R.metaTitle}</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">
+            {R.metaTitle}
+          </h1>
           <p className="mt-1 text-zinc-600">{R.statsOf(who)}</p>
         </div>
         <MonthNav month={month} href={(m) => href(m)} />
@@ -98,8 +116,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
       </nav>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <Stat label={`${t.common.incomes} · ${formatMonth(month, locale)}`} cents={current.incomeCents} />
-        <Stat label={`${t.common.expenses} · ${formatMonth(month, locale)}`} cents={current.expenseCents} />
+        <Stat
+          label={`${t.common.incomes} · ${formatMonth(month, locale)}`}
+          cents={current.incomeCents}
+        />
+        <Stat
+          label={`${t.common.expenses} · ${formatMonth(month, locale)}`}
+          cents={current.expenseCents}
+        />
         <Stat label={t.common.balance} cents={current.balanceCents} signed />
       </div>
 
@@ -111,23 +135,39 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
             <TrendChart data={chartData} />
           </div>
           <details className="mt-3 text-sm">
-            <summary className="cursor-pointer text-zinc-600 hover:text-zinc-900">{R.asTable}</summary>
+            <summary className="cursor-pointer text-zinc-600 hover:text-zinc-900">
+              {R.asTable}
+            </summary>
             <table className="mt-2 w-full text-left tabular-nums">
               <thead className="text-xs text-zinc-500">
                 <tr>
                   <th className="py-1 font-medium">{R.month}</th>
-                  <th className="py-1 text-right font-medium">{t.common.incomes}</th>
-                  <th className="py-1 text-right font-medium">{t.common.expenses}</th>
-                  <th className="py-1 text-right font-medium">{t.common.balance}</th>
+                  <th className="py-1 text-right font-medium">
+                    {t.common.incomes}
+                  </th>
+                  <th className="py-1 text-right font-medium">
+                    {t.common.expenses}
+                  </th>
+                  <th className="py-1 text-right font-medium">
+                    {t.common.balance}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 text-zinc-800">
                 {trend.map((p) => (
                   <tr key={p.month}>
                     <td className="py-1.5">{formatMonth(p.month, locale)}</td>
-                    <td className="py-1.5 text-right">{formatCents(p.incomeCents)}</td>
-                    <td className="py-1.5 text-right">{formatCents(p.expenseCents)}</td>
-                    <td className={`py-1.5 text-right ${p.balanceCents < 0 ? "text-red-700" : ""}`}>{formatCents(p.balanceCents)}</td>
+                    <td className="py-1.5 text-right">
+                      {formatCents(p.incomeCents)}
+                    </td>
+                    <td className="py-1.5 text-right">
+                      {formatCents(p.expenseCents)}
+                    </td>
+                    <td
+                      className={`py-1.5 text-right ${p.balanceCents < 0 ? "text-red-700" : ""}`}
+                    >
+                      {formatCents(p.balanceCents)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -135,30 +175,51 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
           </details>
         </Card>
 
-        <Section title={R.expenseByGroup} note={sharedNote}>
-          <GroupBreakdown rows={expenses} color={EXPENSE_COLOR} empty={R.noExpenses} fx={fx} />
-        </Section>
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-4">
-        <Section title={R.incomeByGroup} note={sharedNote}>
-          <GroupBreakdown rows={incomes} color={INCOME_COLOR} empty={R.noIncomes} fx={fx} />
-        </Section>
-        <Section title={R.byMethod} note={sharedNote}>
-          <Breakdown
-            rows={methods.map((r) => ({ ...r, muted: r.name === REPORT_KEYS.unspecified }))}
+        <Section title={R.expenseByGroup}>
+          <GroupBreakdown
+            rows={expenses}
             color={EXPENSE_COLOR}
             empty={R.noExpenses}
             fx={fx}
           />
         </Section>
-        <Section title={R.paidTo} note={family ? R.paidToNoteFamily : R.paidToNote}>
-          <Breakdown rows={payees} color={EXPENSE_COLOR} empty={R.noPayee} fx={fx} />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-4">
+        <Section title={R.incomeByGroup}>
+          <GroupBreakdown
+            rows={incomes}
+            color={INCOME_COLOR}
+            empty={R.noIncomes}
+            fx={fx}
+          />
+        </Section>
+        <Section title={R.byMethod}>
+          <Breakdown
+            rows={methods.map((r) => ({
+              ...r,
+              muted: r.name === REPORT_KEYS.unspecified,
+            }))}
+            color={EXPENSE_COLOR}
+            empty={R.noExpenses}
+            fx={fx}
+          />
+        </Section>
+        <Section title={R.paidTo} note={R.paidToNote}>
+          <Breakdown
+            rows={payees}
+            color={EXPENSE_COLOR}
+            empty={R.noPayee}
+            fx={fx}
+          />
         </Section>
         {family ? (
           <Section title={R.shares} note={R.sharesNote}>
             <Breakdown
-              rows={shares.map((r) => ({ ...r, muted: r.name === REPORT_KEYS.unallocated }))}
+              rows={shares.map((r) => ({
+                ...r,
+                muted: r.name === REPORT_KEYS.unallocated,
+              }))}
               color={EXPENSE_COLOR}
               empty={R.noShared}
               fx={fx}
@@ -166,21 +227,32 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
           </Section>
         ) : (
           <Section title={R.receivedFrom} note={R.receivedFromNote}>
-            <Breakdown rows={payers} color={INCOME_COLOR} empty={R.noPayer} fx={fx} />
+            <Breakdown
+              rows={payers}
+              color={INCOME_COLOR}
+              empty={R.noPayer}
+              fx={fx}
+            />
           </Section>
         )}
       </div>
 
       <p className="mt-4 text-xs text-zinc-500">
-        {family
-          ? R.footFamily
-          : R.footOther}
+        {family ? R.footFamily : subject.isMe ? R.footMine : R.footOther}
       </p>
     </>
   );
 }
 
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Section({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: string;
+  children: ReactNode;
+}) {
   return (
     <Card>
       <h2 className="font-semibold text-zinc-900">{title}</h2>
@@ -190,21 +262,45 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-function Stat({ label, cents, signed }: { label: string; cents: number; signed?: boolean }) {
+function Stat({
+  label,
+  cents,
+  signed,
+}: {
+  label: string;
+  cents: number;
+  signed?: boolean;
+}) {
   return (
     <Card>
       <p className="text-xs text-zinc-500">{label}</p>
-      <p className={`mt-1 text-xl font-semibold tabular-nums ${signed && cents < 0 ? "text-red-700" : "text-zinc-900"}`}>
+      <p
+        className={`mt-1 text-xl font-semibold tabular-nums ${signed && cents < 0 ? "text-red-700" : "text-zinc-900"}`}
+      >
         {formatCents(cents)}
       </p>
     </Card>
   );
 }
 
-function Bar({ value, max, color }: { value: number; max: number; color: string }) {
+function Bar({
+  value,
+  max,
+  color,
+}: {
+  value: number;
+  max: number;
+  color: string;
+}) {
   return (
     <div className="mt-1 h-2 rounded-full bg-zinc-100" aria-hidden>
-      <div className="h-2 rounded-full" style={{ width: `${Math.max(2, (value / max) * 100)}%`, background: color }} />
+      <div
+        className="h-2 rounded-full"
+        style={{
+          width: `${Math.max(2, (value / max) * 100)}%`,
+          background: color,
+        }}
+      />
     </div>
   );
 }
@@ -220,7 +316,10 @@ function rowName(name: string, t: Messages) {
 function Amount({ row, locale }: { row: CategoryRow; locale: Locale }) {
   return (
     <span className="shrink-0 tabular-nums text-zinc-700">
-      {formatCents(row.cents)} <span className="text-xs text-zinc-500">· {formatPercent(row.share, locale)}</span>
+      {formatCents(row.cents)}{" "}
+      <span className="text-xs text-zinc-500">
+        · {formatPercent(row.share, locale)}
+      </span>
     </span>
   );
 }
@@ -237,14 +336,17 @@ function Breakdown({
   empty: string;
   fx: Fx;
 }) {
-  if (rows.length === 0) return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
+  if (rows.length === 0)
+    return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
   const max = Math.max(...rows.map((r) => r.cents));
   return (
     <ul className="mt-3 flex flex-col gap-2.5">
       {rows.map((r) => (
         <li key={r.name}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate text-zinc-800">{rowName(r.name, fx.t)}</span>
+            <span className="min-w-0 truncate text-zinc-800">
+              {rowName(r.name, fx.t)}
+            </span>
             <Amount row={r} locale={fx.locale} />
           </div>
           <Bar value={r.cents} max={max} color={r.muted ? MUTED : color} />
@@ -255,24 +357,46 @@ function Breakdown({
 }
 
 /** Grupo con su total y, debajo, el detalle de sus categorías. */
-function GroupBreakdown({ rows, color, empty, fx }: { rows: GroupRow[]; color: string; empty: string; fx: Fx }) {
-  if (rows.length === 0) return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
+function GroupBreakdown({
+  rows,
+  color,
+  empty,
+  fx,
+}: {
+  rows: GroupRow[];
+  color: string;
+  empty: string;
+  fx: Fx;
+}) {
+  if (rows.length === 0)
+    return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
   const max = rows[0].cents;
   return (
     <ul className="mt-3 flex flex-col gap-3">
       {rows.map((g) => (
         <li key={g.name}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate font-medium text-zinc-900">{rowName(g.name, fx.t)}</span>
+            <span className="min-w-0 truncate font-medium text-zinc-900">
+              {rowName(g.name, fx.t)}
+            </span>
             <Amount row={g} locale={fx.locale} />
           </div>
-          <Bar value={g.cents} max={max} color={g.name === REPORT_KEYS.uncategorized ? MUTED : color} />
+          <Bar
+            value={g.cents}
+            max={max}
+            color={g.name === REPORT_KEYS.uncategorized ? MUTED : color}
+          />
           {g.children.length > 0 && (
             <ul className="ml-3 mt-1.5 flex flex-col gap-0.5 border-l border-zinc-200 pl-3 text-xs">
               {g.children.map((c) => (
-                <li key={c.name} className="flex justify-between gap-3 text-zinc-600">
+                <li
+                  key={c.name}
+                  className="flex justify-between gap-3 text-zinc-600"
+                >
                   <span className="truncate">{rowName(c.name, fx.t)}</span>
-                  <span className="shrink-0 tabular-nums">{formatCents(c.cents)}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {formatCents(c.cents)}
+                  </span>
                 </li>
               ))}
             </ul>
