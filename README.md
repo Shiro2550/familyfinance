@@ -41,9 +41,21 @@ npm test                 # 63 pruebas (unitarias + integración)
 ## Copias de seguridad
 
 ```bash
-npm run db:backup                 # crea backups/familyfinance-<fecha>.dump
+npm run db:backup                 # crea backups/familyfinance-local-<fecha>.dump
 npm run db:backup -- --verificar  # además la restaura en una base aparte y compara
 ```
+
+Para copiar la base **online** (Neon), con Docker encendido, desde PowerShell.
+Usa la dirección directa (sin `-pooler`); no se imprime ni se guarda:
+
+```powershell
+$env:BACKUP_DATABASE_URL = Read-Host "Pega la DIRECT_URL"
+npm run db:backup -- --verificar
+Remove-Item Env:BACKUP_DATABASE_URL
+```
+
+La copia online se verifica restaurándola en una base aparte de tu Docker local
+(`familyfinance_restore`), que se borra al terminar.
 
 Para restaurar una copia sobre la base real (¡reemplaza los datos actuales!):
 `docker exec -i familyfinance-db pg_restore -U familyfinance -d familyfinance --clean --no-owner < backups/<archivo>.dump`.
@@ -109,17 +121,24 @@ y lo comparte por WhatsApp.
 
 ## Publicar gratis (Vercel + Neon)
 
-Ambos tienen plan gratuito sin tarjeta: **Neon** (PostgreSQL, 0.5 GB) y
-**Vercel Hobby** (uso personal o escolar, no comercial).
+La app está publicada en **https://familyfinance-five.vercel.app**.
+
+Ambos tienen plan gratuito sin tarjeta: **Neon** (PostgreSQL, 1 GB y 100 horas
+de cómputo al mes; se duerme sola cuando nadie la usa) y **Vercel Hobby** (uso
+personal o escolar, no comercial). Si se supera un límite no se cobra nada:
+el servicio se pausa hasta el mes siguiente.
 
 1. **GitHub:** sube este repositorio (privado) a tu cuenta.
-2. **Neon** — https://neon.tech → regístrate con GitHub → *New project*:
+2. **Neon** — https://neon.com → regístrate con GitHub → *New project*:
    - Nombre: `familyfinance` · Postgres 17 · región **AWS US East 1 (N. Virginia)**.
    - En *Connect* copia dos direcciones:
      - con *Connection pooling* activado (el host lleva `-pooler`) → será `DATABASE_URL`;
      - con *Connection pooling* desactivado → será `DIRECT_URL`.
+   - Pulsa antes *Show password*: si copias la dirección con `********`, la
+     conexión falla (en Vercel aparece como `P1001` o `P1000`).
 3. **Vercel** — https://vercel.com → regístrate con GitHub (plan *Hobby*) →
-   *Add New… → Project* → importa `familyfinance`. Antes de *Deploy*, en
+   *Create New → Project* → instala la app de GitHub solo para este repositorio
+   e importa `familyfinance`. Antes de *Deploy*, en
    *Environment Variables* añade:
 
    | Variable | Valor |
@@ -129,17 +148,26 @@ Ambos tienen plan gratuito sin tarjeta: **Neon** (PostgreSQL, 0.5 GB) y
    | `SESSION_SECRET` | una clave **nueva** (no la de tu `.env`): `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
    | `GMAIL_USER` | el correo del proyecto |
    | `GMAIL_APP_PASSWORD` | la contraseña de aplicación de Google |
+   | `APP_URL` | opcional: la dirección pública, p. ej. `https://familyfinance-five.vercel.app` |
 
-4. Pulsa **Deploy**. El comando de compilación (`vercel.json` → `npm run vercel-build`)
+   No uses *Import .env*: tu `.env` apunta a la base local. Tampoco añadas la
+   integración *Prisma Postgres* que sugiere Vercel; la base es Neon.
+
+4. Pulsa **Create Project / Deploy**. El comando de compilación (`vercel.json` → `npm run vercel-build`)
    crea las tablas en Neon con `prisma migrate deploy` y compila la app.
 5. Abre la dirección `https://<proyecto>.vercel.app`, regístrate y crea tu familia.
-   Las invitaciones por correo ya llevan la dirección pública, así que funcionan
-   desde el celular.
+   Los enlaces de invitación usan `APP_URL` o, si no está, la dirección desde la
+   que se abrió la app, así que funcionan desde el celular.
 
 Cada `git push` a `master` vuelve a publicar la app automáticamente. La base de
 datos de producción empieza vacía (las cuentas de prueba son solo locales).
 Neon guarda un historial de cambios que permite restaurar la base a un momento
-anterior (en el plan gratuito, las últimas horas).
+anterior (en el plan gratuito, las últimas horas); para copias más duraderas
+usa `npm run db:backup` como se explica arriba.
+
+**Monitoreo (gratis):** en Vercel, *Logs* muestra los errores del servidor (se
+guardan 1 hora en el plan Hobby) y *Deployments* el resultado de cada
+publicación; en Neon, *Monitoring* muestra conexiones y uso de cómputo.
 
 ## Estructura
 
@@ -193,9 +221,9 @@ scripts/
 ## Progreso
 
 - [x] Fase 1 — Fundamentos: proyecto, base de datos, esquema completo, registro e inicio de sesión
-- [x] Fase 2 — Familias, integrantes e invitaciones (código listo; falta activar Gmail)
+- [x] Fase 2 — Familias, integrantes e invitaciones
 - [x] Fase 3 — Movimientos, categorías y distribución
 - [x] Fase 4 — Consolidación y calendario
 - [x] Fase 5 — Permisos y aprobaciones de eliminación
 - [x] Fase 6 — Reportes, gráficas y pruebas
-- [ ] Fase 7 — Publicación gratuita en Vercel + Neon (código listo; falta crear las cuentas)
+- [x] Fase 7 — Publicación gratuita en Vercel + Neon: https://familyfinance-five.vercel.app
