@@ -4,21 +4,23 @@ import { useActionState, useState } from "react";
 import { createFamily, inviteMember, joinFamily } from "@/app/actions/family";
 import type { FormState } from "@/lib/validations/family";
 import { Alert, Button, FieldError, inputClass } from "@/components/ui";
+import { useT } from "@/i18n/client";
 
 type Action = (state: FormState, formData: FormData) => Promise<FormState>;
 
 export function CreateFamilyForm() {
   const [state, action, pending] = useActionState(createFamily, undefined);
+  const t = useT();
   return (
     <form action={action} className="flex flex-col gap-3" noValidate>
       <div>
         <label htmlFor="family-name" className="mb-1.5 block text-sm font-medium text-zinc-800">
-          Nombre de la familia
+          {t.family.familyName}
         </label>
         <input
           id="family-name"
           name="name"
-          placeholder="Ej.: Familia Rivera"
+          placeholder={t.family.familyNamePh}
           defaultValue={state?.values?.name}
           aria-invalid={state?.errors?.name ? true : undefined}
           aria-describedby="family-name-error"
@@ -28,7 +30,7 @@ export function CreateFamilyForm() {
       </div>
       {state?.message && <Alert kind="error">{state.message}</Alert>}
       <Button type="submit" disabled={pending}>
-        {pending ? "Creando…" : "Crear mi familia"}
+        {pending ? t.common.creating : t.family.createBtn}
       </Button>
     </form>
   );
@@ -36,11 +38,12 @@ export function CreateFamilyForm() {
 
 export function JoinFamilyForm({ defaultCode = "" }: { defaultCode?: string }) {
   const [state, action, pending] = useActionState(joinFamily, undefined);
+  const t = useT();
   return (
     <form action={action} className="flex flex-col gap-3" noValidate>
       <div>
         <label htmlFor="invite-code" className="mb-1.5 block text-sm font-medium text-zinc-800">
-          Código de invitación
+          {t.family.inviteCode}
         </label>
         <input
           id="invite-code"
@@ -56,7 +59,7 @@ export function JoinFamilyForm({ defaultCode = "" }: { defaultCode?: string }) {
       </div>
       {state?.message && <Alert kind="error">{state.message}</Alert>}
       <Button type="submit" variant="secondary" disabled={pending}>
-        {pending ? "Verificando…" : "Unirme a la familia"}
+        {pending ? t.family.verifying : t.family.joinBtn}
       </Button>
     </form>
   );
@@ -65,19 +68,20 @@ export function JoinFamilyForm({ defaultCode = "" }: { defaultCode?: string }) {
 export function InviteForm({ emailConfigured }: { emailConfigured: boolean }) {
   const [state, action, pending] = useActionState(inviteMember, undefined);
   const [copied, setCopied] = useState(false);
+  const t = useT();
 
   return (
     <div className="flex flex-col gap-3">
       <form action={action} className="flex flex-col gap-3 sm:flex-row sm:items-start" noValidate>
         <div className="flex-1">
           <label htmlFor="invite-email" className="sr-only">
-            Correo del integrante
+            {t.family.memberEmail}
           </label>
           <input
             id="invite-email"
             name="email"
             type="email"
-            placeholder="correo@ejemplo.com"
+            placeholder="email@example.com"
             defaultValue={state?.values?.email}
             aria-invalid={state?.errors?.email ? true : undefined}
             aria-describedby="invite-email-error"
@@ -86,7 +90,7 @@ export function InviteForm({ emailConfigured }: { emailConfigured: boolean }) {
           <FieldError id="invite-email-error" errors={state?.errors?.email} />
         </div>
         <label htmlFor="invite-role" className="sr-only">
-          Rol
+          {t.family.role}
         </label>
         <select
           id="invite-role"
@@ -94,17 +98,17 @@ export function InviteForm({ emailConfigured }: { emailConfigured: boolean }) {
           defaultValue={state?.values?.role ?? "MEMBER"}
           className={`${inputClass} sm:w-40`}
         >
-          <option value="MEMBER">Miembro</option>
-          <option value="PARENT">Padre/Madre</option>
+          <option value="MEMBER">{t.common.member}</option>
+          <option value="PARENT">{t.common.parent}</option>
         </select>
         <Button type="submit" disabled={pending} className="sm:py-2.5">
-          {pending ? "Invitando…" : "Invitar"}
+          {pending ? t.family.inviting : t.family.invite}
         </Button>
       </form>
 
       {!emailConfigured && (
         <p className="text-xs text-zinc-500">
-          El envío por correo aún no está configurado: se generará un código para compartirlo tú mismo.
+          {t.family.noEmailConfigured}
         </p>
       )}
       {state?.message && <Alert kind="error">{state.message}</Alert>}
@@ -112,23 +116,23 @@ export function InviteForm({ emailConfigured }: { emailConfigured: boolean }) {
         <Alert kind="success">
           <p>{state.success}</p>
           <p className="mt-2">
-            Código:{" "}
+            {t.family.code}:{" "}
             <strong className="font-mono text-base tracking-widest">{state.invite.code}</strong>
           </p>
           <p className="mt-1 break-all text-xs">
-            Enlace: <span className="font-mono">{state.invite.link}</span>
+            {t.family.link}: <span className="font-mono">{state.invite.link}</span>
           </p>
           <button
             type="button"
             className="mt-2 text-xs font-medium underline"
             onClick={async () => {
               await navigator.clipboard.writeText(
-                `Te invito a nuestra familia en FamilyFinance. Únete aquí: ${state.invite!.link} (código ${state.invite!.code})`,
+                t.family.shareMessage(state.invite!.link, state.invite!.code),
               );
               setCopied(true);
             }}
           >
-            {copied ? "¡Copiado!" : "Copiar mensaje para compartir"}
+            {copied ? t.family.copied : t.family.copyShare}
           </button>
         </Alert>
       )}

@@ -1,3 +1,6 @@
+import type { ErrorKey } from "@/i18n";
+import type { Locale } from "@/i18n/config";
+import { compareNames } from "@/i18n/format";
 // Reglas de categorías y métodos de pago (funciones puras, fáciles de probar).
 //
 // - De la familia (ownerUserId nulo): la ven todos; la gestionan los padres.
@@ -25,19 +28,19 @@ export function canCreateIn(scope: "family" | "personal", actor: Actor): boolean
 
 /**
  * Comprueba que `parent` sirva como grupo de una categoría nueva.
- * Devuelve un mensaje de error o null si es válido.
+ * Devuelve la clave del error (t.errors) o null si es válido.
  */
 export function parentError(
   child: { ownerUserId: string | null; type: "INCOME" | "EXPENSE" },
   parent: CategoryLike,
   userId: string,
-): string | null {
-  if (parent.parentId !== null) return "Solo hay dos niveles: elige un grupo, no una subcategoría.";
-  if (parent.type !== child.type) return "El grupo debe ser del mismo tipo (gasto o ingreso).";
-  if (!canUse(parent, userId)) return "Grupo no válido.";
+): ErrorKey | null {
+  if (parent.parentId !== null) return "twoLevels";
+  if (parent.type !== child.type) return "sameType";
+  if (!canUse(parent, userId)) return "groupInvalid";
   // Una categoría de la familia no puede colgar de un grupo personal (los demás no lo verían).
   if (child.ownerUserId === null && parent.ownerUserId !== null) {
-    return "Una categoría de la familia debe ir en un grupo de la familia.";
+    return "familyGroup";
   }
   return null;
 }
@@ -48,8 +51,8 @@ export function categoryLabel(c: { name: string; parent?: { name: string } | nul
 }
 
 /** Ordena en árbol: cada grupo seguido de sus categorías, por nombre. */
-export function toTree<T extends { id: string; name: string; parentId: string | null }>(items: T[]) {
-  const byName = (a: T, b: T) => a.name.localeCompare(b.name, "es");
+export function toTree<T extends { id: string; name: string; parentId: string | null }>(items: T[], locale: Locale = "es") {
+  const byName = (a: T, b: T) => compareNames(a.name, b.name, locale);
   const roots = items.filter((c) => c.parentId === null || !items.some((p) => p.id === c.parentId)).sort(byName);
   return roots.map((root) => ({ ...root, children: items.filter((c) => c.parentId === root.id).sort(byName) }));
 }

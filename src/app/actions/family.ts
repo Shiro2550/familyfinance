@@ -10,6 +10,8 @@ import { DEFAULT_CATEGORY_TREE, DEFAULT_PAYMENT_METHODS } from "@/services/catal
 import { audit } from "@/lib/audit";
 import { AccessError, getCurrentUser, requireParent } from "@/lib/dal";
 import { sendInvitationEmail } from "@/lib/email";
+import { translateError, translateFieldErrors } from "@/i18n";
+import { getT } from "@/i18n/server";
 import {
   INVITE_ALPHABET,
   INVITE_CODE_LENGTH,
@@ -28,10 +30,11 @@ async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    const { t } = await getT();
+    if (e instanceof AccessError) return { message: translateError(t, e.message) };
     // Conflicto entre dos cambios simultáneos (transacción serializable).
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") {
-      return { message: "Alguien hizo un cambio al mismo tiempo. Inténtalo de nuevo." };
+      return { message: t.errors.concurrent };
     }
     throw e;
   }
@@ -59,11 +62,15 @@ async function getOrigin() {
 
 export async function createFamily(_s: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
-  if (user.membership) return { message: "Ya perteneces a una familia." };
+  const { t, locale } = await getT();
+  if (user.membership) return { message: t.errors.alreadyInFamily };
 
   const parsed = createFamilySchema.safeParse({ name: formData.get("name") });
   if (!parsed.success) {
-    return { errors: z.flattenError(parsed.error).fieldErrors, values: { name: String(formData.get("name") ?? "") } };
+    return {
+      errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors),
+      values: { name: String(formData.get("name") ?? "") },
+    };
   }
 
   try {
@@ -74,14 +81,14 @@ export async function createFamily(_s: FormState, formData: FormData): Promise<F
       });
       // Categorías iniciales (grupo → categorías) y métodos de pago.
       for (const type of ["INCOME", "EXPENSE"] as const) {
-        for (const [group, children] of Object.entries(DEFAULT_CATEGORY_TREE[type])) {
+        for (const [group, children] of Object.entries(DEFAULT_CATEGORY_TREE[locale][type])) {
           const g = await tx.category.create({ data: { familyId: family.id, name: group, type } });
           if (children.length) {
             await tx.category.createMany({ data: children.map((name) => ({ familyId: family.id, name, type, parentId: g.id })) });
           }
         }
       }
-      await tx.paymentMethod.createMany({ data: DEFAULT_PAYMENT_METHODS.map((name) => ({ familyId: family.id, name })) });
+      await tx.paymentMethod.createMany({ data: DEFAULT_PAYMENT_METHODS[locale].map((name) => ({ familyId: family.id, name })) });
       await audit(tx, {
         familyId: family.id,
         actorId: user.id,
@@ -93,30 +100,33 @@ export async function createFamily(_s: FormState, formData: FormData): Promise<F
     });
   } catch (e) {
     // userId es único en FamilyMember: evita crear dos familias a la vez.
-    if (isUniqueViolation(e)) return { message: "Ya perteneces a una familia." };
+    if (isUniqueViolation(e)) return { message: t.errors.alreadyInFamily };
     throw e;
   }
 
   revalidatePath("/panel", "layout");
-  return { success: "Familia creada." };
+  return { success: t.family.created };
 }
 
 // ───────────── Unirse con código ─────────────
 
 export async function joinFamily(_s: FormState, formData: FormData): Promise<FormState> {
   const user = await getCurrentUser();
+  const { t } = await getT();
   const rawCode = String(formData.get("code") ?? "");
-  if (user.membership) return { message: "Ya perteneces a una familia.", values: { code: rawCode } };
+  if (user.membership) return { message: t.errors.alreadyInFamily, values: { code: rawCode } };
 
   const parsed = joinFamilySchema.safeParse({ code: rawCode });
-  if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors, values: { code: rawCode } };
+  if (!parsed.success) {
+    return { errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors), values: { code: rawCode } };
+  }
 
   const invitation = await prisma.invitation.findUnique({
     where: { code: parsed.data.code },
     select: { id: true, familyId: true, email: true, role: true, status: true, expiresAt: true },
   });
 
-  const invalid = { message: "El código no es válido o ya fue usado.", values: { code: rawCode } };
+  const invalid = { message: t.errors.codeInvalid, values: { code: rawCode } };
   if (!invitation || invitation.status !== "PENDING") return invalid;
 
   if (invitation.expiresAt < new Date()) {
@@ -124,13 +134,13 @@ export async function joinFamily(_s: FormState, formData: FormData): Promise<For
       where: { id: invitation.id, status: "PENDING" },
       data: { status: "EXPIRED" },
     });
-    return { message: "Esta invitación caducó. Pide una nueva.", values: { code: rawCode } };
+    return { message: t.errors.inviteExpired, values: { code: rawCode } };
   }
 
   // La invitación es personal: solo la puede usar la cuenta con ese correo.
   if (invitation.email !== user.email) {
     return {
-      message: `Esta invitación es para otro correo. Inicia sesión con la cuenta de ese correo para usarla.`,
+      message: t.errors.inviteOtherEmail,
       values: { code: rawCode },
     };
   }
@@ -142,7 +152,7 @@ export async function joinFamily(_s: FormState, formData: FormData): Promise<For
         where: { id: invitation.id, status: "PENDING" },
         data: { status: "ACCEPTED", acceptedAt: new Date() },
       });
-      if (count !== 1) throw new AccessError("El código no es válido o ya fue usado.");
+      if (count !== 1) throw new AccessError("codeInvalid");
 
       const member = await tx.familyMember.create({
         data: { familyId: invitation.familyId, userId: user.id, role: invitation.role, status: "ACTIVE" },
@@ -157,13 +167,13 @@ export async function joinFamily(_s: FormState, formData: FormData): Promise<For
       });
     });
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message, values: { code: rawCode } };
-    if (isUniqueViolation(e)) return { message: "Ya perteneces a una familia." };
+    if (e instanceof AccessError) return { message: translateError(t, e.message), values: { code: rawCode } };
+    if (isUniqueViolation(e)) return { message: t.errors.alreadyInFamily };
     throw e;
   }
 
   revalidatePath("/panel", "layout");
-  return { success: "¡Te uniste a la familia!" };
+  return { success: t.family.joined };
 }
 
 // ───────────── Invitar ─────────────
@@ -171,10 +181,11 @@ export async function joinFamily(_s: FormState, formData: FormData): Promise<For
 export async function inviteMember(_s: FormState, formData: FormData): Promise<FormState> {
   return guarded(async () => {
     const { user, familyId, membership } = await requireParent();
+    const { t, locale } = await getT();
 
     const values = { email: String(formData.get("email") ?? ""), role: String(formData.get("role") ?? "MEMBER") };
     const parsed = inviteSchema.safeParse(values);
-    if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors, values };
+    if (!parsed.success) return { errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors), values };
     const { email, role } = parsed.data;
 
     const existingUser = await prisma.user.findUnique({
@@ -182,10 +193,10 @@ export async function inviteMember(_s: FormState, formData: FormData): Promise<F
       select: { membership: { select: { familyId: true } } },
     });
     if (existingUser?.membership?.familyId === familyId) {
-      return { errors: { email: ["Esta persona ya es parte de tu familia."] }, values };
+      return { errors: { email: [t.errors.alreadyMember] }, values };
     }
     if (existingUser?.membership) {
-      return { errors: { email: ["Esta persona ya pertenece a otra familia."] }, values };
+      return { errors: { email: [t.errors.otherFamily] }, values };
     }
 
     const pending = await prisma.invitation.findFirst({
@@ -193,7 +204,7 @@ export async function inviteMember(_s: FormState, formData: FormData): Promise<F
       select: { id: true },
     });
     if (pending) {
-      return { errors: { email: ["Ya hay una invitación pendiente para este correo. Revócala para crear otra."] }, values };
+      return { errors: { email: [t.errors.invitePending] }, values };
     }
 
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000);
@@ -219,7 +230,7 @@ export async function inviteMember(_s: FormState, formData: FormData): Promise<F
         if (!isUniqueViolation(e)) throw e; // colisión de código: reintentar
       }
     }
-    if (!invitation) return { message: "No se pudo generar el código. Inténtalo de nuevo.", values };
+    if (!invitation) return { message: t.errors.codeGenFailed, values };
 
     const link = `${await getOrigin()}/unirse?codigo=${invitation.code}`;
     const mail = await sendInvitationEmail({
@@ -228,11 +239,12 @@ export async function inviteMember(_s: FormState, formData: FormData): Promise<F
       inviterName: user.name,
       code: invitation.code,
       link,
+      locale,
     });
 
     revalidatePath("/panel/familia");
     return {
-      success: mail.sent ? `Invitación enviada a ${email}.` : `Invitación creada para ${email}.`,
+      success: mail.sent ? t.family.inviteSent(email) : t.family.inviteCreated(email),
       message: mail.error,
       invite: { code: invitation.code, email, emailSent: mail.sent, link },
     };
@@ -254,10 +266,11 @@ export async function revokeInvitation(_s: FormState, formData: FormData): Promi
       }
       return res;
     });
-    if (count !== 1) return { message: "La invitación ya no está pendiente." };
+    const { t } = await getT();
+    if (count !== 1) return { message: t.errors.inviteNotPending };
 
     revalidatePath("/panel/familia");
-    return { success: "Invitación revocada." };
+    return { success: t.family.revoked };
   });
 }
 
@@ -275,17 +288,17 @@ export async function changeMemberRole(_s: FormState, formData: FormData): Promi
   return guarded(async () => {
     const { user, familyId } = await requireParent();
     const parsed = roleSchema.safeParse({ memberId: formData.get("memberId"), role: formData.get("role") });
-    if (!parsed.success) return { message: "Datos no válidos." };
+    if (!parsed.success) return { message: (await getT()).t.errors.invalidData };
     const { memberId, role } = parsed.data;
 
     await prisma.$transaction(
       async (tx) => {
         const target = await tx.familyMember.findFirst({ where: { id: memberId, familyId } });
-        if (!target) throw new AccessError("Integrante no encontrado.");
+        if (!target) throw new AccessError("memberNotFound");
         if (target.role === role) return;
 
         if (target.role === "PARENT" && target.status === "ACTIVE" && (await countActiveParents(tx, familyId)) <= 1) {
-          throw new AccessError("La familia debe conservar al menos un padre o madre activo.");
+          throw new AccessError("lastParent");
         }
 
         await tx.familyMember.update({ where: { id: memberId }, data: { role } });
@@ -302,7 +315,7 @@ export async function changeMemberRole(_s: FormState, formData: FormData): Promi
     );
 
     revalidatePath("/panel", "layout");
-    return { success: "Rol actualizado." };
+    return { success: (await getT()).t.family.roleUpdated };
   });
 }
 
@@ -310,17 +323,17 @@ export async function setMemberStatus(_s: FormState, formData: FormData): Promis
   return guarded(async () => {
     const { user, familyId, membership } = await requireParent();
     const parsed = statusSchema.safeParse({ memberId: formData.get("memberId"), status: formData.get("status") });
-    if (!parsed.success) return { message: "Datos no válidos." };
+    if (!parsed.success) return { message: (await getT()).t.errors.invalidData };
     const { memberId, status } = parsed.data;
 
     if (memberId === membership.id && status === "INACTIVE") {
-      return { message: "No puedes desactivarte a ti mismo." };
+      return { message: (await getT()).t.errors.cantDeactivateSelf };
     }
 
     await prisma.$transaction(
       async (tx) => {
         const target = await tx.familyMember.findFirst({ where: { id: memberId, familyId } });
-        if (!target) throw new AccessError("Integrante no encontrado.");
+        if (!target) throw new AccessError("memberNotFound");
         if (target.status === status) return;
 
         if (
@@ -329,7 +342,7 @@ export async function setMemberStatus(_s: FormState, formData: FormData): Promis
           target.status === "ACTIVE" &&
           (await countActiveParents(tx, familyId)) <= 1
         ) {
-          throw new AccessError("La familia debe conservar al menos un padre o madre activo.");
+          throw new AccessError("lastParent");
         }
 
         await tx.familyMember.update({ where: { id: memberId }, data: { status } });
@@ -345,6 +358,7 @@ export async function setMemberStatus(_s: FormState, formData: FormData): Promis
     );
 
     revalidatePath("/panel", "layout");
-    return { success: status === "ACTIVE" ? "Integrante reactivado." : "Integrante desactivado." };
+    const { t } = await getT();
+    return { success: status === "ACTIVE" ? t.family.memberReactivated : t.family.memberDeactivated };
   });
 }

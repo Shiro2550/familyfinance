@@ -8,8 +8,14 @@ import { requireActiveMemberPage } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { usableWhere } from "@/services/catalog";
 import { getVisibleWhere } from "@/services/transactions";
+import { BackToSettings } from "@/components/back-to-settings";
+import { compareNames } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Categorías · FamilyFinance" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.cat.metaTitle} · FamilyFinance` };
+}
 
 type Item = { id: string; name: string; ownerUserId: string | null; count: number };
 
@@ -18,6 +24,7 @@ export default async function CategoriesPage() {
   const isParent = membership.role === "PARENT";
   const me = { userId: user.id, role: membership.role };
   const visible = await getVisibleWhere(familyId, user.id);
+  const { t, locale } = await getT();
 
   const [categories, methods] = await Promise.all([
     prisma.category.findMany({
@@ -40,13 +47,13 @@ export default async function CategoriesPage() {
 
   const flat = categories.map((c) => ({ ...c, count: c._count.transactions }));
   const sections = [
-    { type: "EXPENSE" as const, title: "Gastos", dot: "bg-red-500" },
-    { type: "INCOME" as const, title: "Ingresos", dot: "bg-emerald-500" },
-  ].map((s) => ({ ...s, tree: toTree(flat.filter((c) => c.type === s.type)) }));
+    { type: "EXPENSE" as const, title: t.common.expenses, dot: "bg-red-500" },
+    { type: "INCOME" as const, title: t.common.incomes, dot: "bg-emerald-500" },
+  ].map((s) => ({ ...s, tree: toTree(flat.filter((c) => c.type === s.type), locale) }));
 
   const groupOptions = flat
     .filter((c) => c.parentId === null)
-    .sort((a, b) => a.name.localeCompare(b.name, "es"))
+    .sort((a, b) => compareNames(a.name, b.name, locale))
     .map((c) => ({ id: c.id, name: c.name, type: c.type, personal: c.ownerUserId !== null }));
 
   const actions = (item: Item, kind: "category" | "method") =>
@@ -56,31 +63,33 @@ export default async function CategoriesPage() {
         <InlineAction
           action={kind === "category" ? deleteCategory : deletePaymentMethod}
           fields={{ id: item.id }}
-          label="Borrar"
+          label={t.common.delete}
           variant="danger"
-          confirm={`¿Borrar "${item.name}"?`}
+          confirm={t.cat.confirmDelete(item.name)}
         />
       </div>
     );
 
   const meta = (item: Item) => (
     <span className="flex items-center gap-2 text-xs text-zinc-500">
-      {item.ownerUserId && <Badge tone="sky">Solo yo</Badge>}
-      {item.count === 1 ? "1 movimiento" : `${item.count} movimientos`}
+      {item.ownerUserId && <Badge tone="sky">{t.cat.onlyMe}</Badge>}
+      {t.common.movements(item.count)}
     </span>
   );
 
   return (
     <>
-      <h1 className="text-2xl font-semibold text-zinc-900">Categorías y métodos de pago</h1>
+      <BackToSettings />
+      <h1 className="text-2xl font-semibold text-zinc-900">{t.cat.title}</h1>
       <p className="mt-1 max-w-3xl text-zinc-600">
-        Las de la familia las ven todos{isParent ? "" : " y solo las cambian los padres"}. Las marcadas como{" "}
-        <strong className="font-medium">Solo yo</strong> son personales: nadie más las ve. Agrupa categorías (por ejemplo{" "}
-        <em>Casa → Seguro, Membresías</em>) para ver totales por grupo en Reportes.
+        {t.cat.intro1}
+        {isParent ? "" : t.cat.intro1Member}
+        {t.cat.intro2} <strong className="font-medium">{t.cat.onlyMe}</strong> {t.cat.intro3} <em>{t.cat.example}</em>
+        {t.cat.intro4}
       </p>
 
       <Card className="mt-6">
-        <h2 className="mb-3 font-semibold text-zinc-900">Nueva categoría</h2>
+        <h2 className="mb-3 font-semibold text-zinc-900">{t.cat.newCategory}</h2>
         <CreateCategoryForm canFamily={isParent} groups={groupOptions} />
       </Card>
 
@@ -121,8 +130,8 @@ export default async function CategoriesPage() {
         ))}
 
         <Card className="overflow-hidden p-0 lg:col-span-2 2xl:col-span-1">
-          <h2 className="px-5 pt-5 font-semibold text-zinc-900">Métodos de pago</h2>
-          <p className="px-5 text-xs text-zinc-500">Efectivo, Yappy, bancos, cheque… Se eligen al registrar un movimiento.</p>
+          <h2 className="px-5 pt-5 font-semibold text-zinc-900">{t.cat.paymentMethods}</h2>
+          <p className="px-5 text-xs text-zinc-500">{t.cat.pmHint}</p>
           <ul className="mt-3 divide-y divide-zinc-100">
             {methods.map((m) => {
               const item = { ...m, count: m._count.transactions };
@@ -138,7 +147,7 @@ export default async function CategoriesPage() {
             })}
           </ul>
           <div className="border-t border-zinc-100 bg-zinc-50/60 p-5">
-            <h3 className="mb-3 text-sm font-medium text-zinc-800">Nuevo método de pago</h3>
+            <h3 className="mb-3 text-sm font-medium text-zinc-800">{t.cat.newPm}</h3>
             <CreatePaymentMethodForm canFamily={isParent} />
           </div>
         </Card>

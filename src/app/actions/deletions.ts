@@ -7,6 +7,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { AccessError, requireActiveMember } from "@/lib/dal";
+import { translateError } from "@/i18n";
+import { getT } from "@/i18n/server";
 import type { FormState } from "@/lib/validations/family";
 import {
   canRequestDeletion,
@@ -19,19 +21,19 @@ async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    if (e instanceof AccessError) return { message: translateError((await getT()).t, e.message) };
     // Índice único parcial: ya existe una solicitud pendiente para ese movimiento.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      return { message: "Ya hay una solicitud de eliminación pendiente para este movimiento." };
+      return { message: (await getT()).t.errors.delPending };
     }
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") {
-      return { message: "Alguien hizo un cambio al mismo tiempo. Inténtalo de nuevo." };
+      return { message: (await getT()).t.errors.concurrent };
     }
     throw e;
   }
 }
 
-const reasonSchema = z.string().trim().max(300, "Máximo 300 caracteres.");
+const reasonSchema = z.string().trim().max(300, "max300");
 
 // ───────────── Solicitar ─────────────
 
@@ -40,18 +42,17 @@ export async function requestDeletion(_s: FormState, formData: FormData): Promis
     const { user, membership, familyId } = await requireActiveMember();
     const transactionId = String(formData.get("transactionId") ?? "");
     const reason = reasonSchema.safeParse(String(formData.get("reason") ?? ""));
-    if (!reason.success) return { errors: { reason: [reason.error.issues[0].message] } };
+    if (!reason.success) return { errors: { reason: [translateError((await getT()).t, reason.error.issues[0].message)] } };
 
     const t = await prisma.transaction.findFirst({ where: { id: transactionId, familyId } });
     const actor = { userId: user.id, role: membership.role, status: membership.status };
-    if (!t || !canRequestDeletion(t, actor)) return { message: "No puedes solicitar la eliminación de este movimiento." };
+    if (!t || !canRequestDeletion(t, actor)) return { message: (await getT()).t.errors.delCannotRequest };
 
     const parents = await getActiveParentIds(familyId);
     if (!someoneCanReview(t, user.id, parents)) {
       return {
         message:
-          "No hay nadie que pueda aprobarla: eres el único padre/madre activo y el movimiento es tuyo. " +
-          "Nombra a otro padre/madre en Mi familia para poder eliminarlo.",
+          (await getT()).t.errors.delNoReviewer,
       };
     }
 
@@ -93,7 +94,7 @@ export async function reviewDeletion(_s: FormState, formData: FormData): Promise
           where: { id: requestId, status: "PENDING", transaction: { familyId } },
           include: { transaction: true },
         });
-        if (!req) throw new AccessError("La solicitud ya no está pendiente.");
+        if (!req) throw new AccessError("reqNotPending");
 
         const parents = (
           await tx.familyMember.findMany({ where: { familyId, role: "PARENT", status: "ACTIVE" }, select: { userId: true } })
@@ -101,8 +102,8 @@ export async function reviewDeletion(_s: FormState, formData: FormData): Promise
         if (!canReviewDeletion(req, req.transaction, actor, parents)) {
           throw new AccessError(
             req.requestedById === user.id
-              ? "No puedes aprobar tu propia solicitud."
-              : "No puedes revisar esta solicitud.",
+              ? "cantApproveOwn"
+              : "cantReview",
           );
         }
 
@@ -111,7 +112,7 @@ export async function reviewDeletion(_s: FormState, formData: FormData): Promise
           where: { id: req.id, status: "PENDING" },
           data: { status: approve ? "APPROVED" : "REJECTED", reviewedById: user.id, reviewedAt: new Date() },
         });
-        if (count !== 1) throw new AccessError("La solicitud ya fue decidida.");
+        if (count !== 1) throw new AccessError("reqDecided");
 
         if (approve) {
           await tx.transaction.updateMany({
@@ -142,7 +143,8 @@ export async function reviewDeletion(_s: FormState, formData: FormData): Promise
     );
 
     revalidatePath("/panel", "layout");
-    return { success: approve ? "Movimiento eliminado." : "Solicitud rechazada." };
+    const { t } = await getT();
+    return { success: approve ? t.requests.okDeleted : t.requests.okRejected };
   });
 }
 
@@ -158,7 +160,7 @@ export async function cancelDeletion(_s: FormState, formData: FormData): Promise
         where: { id: requestId, requestedById: user.id, status: "PENDING", transaction: { familyId } },
         data: { status: "CANCELLED", reviewedAt: new Date() },
       });
-      if (count !== 1) throw new AccessError("La solicitud ya no está pendiente.");
+      if (count !== 1) throw new AccessError("reqNotPending");
       await audit(tx, {
         familyId,
         actorId: user.id,
@@ -169,6 +171,6 @@ export async function cancelDeletion(_s: FormState, formData: FormData): Promise
     });
 
     revalidatePath("/panel", "layout");
-    return { success: "Solicitud cancelada." };
+    return { success: (await getT()).t.requests.okCancelled };
   });
 }

@@ -6,15 +6,21 @@ import { Badge, Card } from "@/components/ui";
 import { getCurrentUser } from "@/lib/dal";
 import { isEmailConfigured } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
+import { BackToSettings } from "@/components/back-to-settings";
+import { formatDate } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Mi familia · FamilyFinance" };
-
-const dateFmt = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Panama" });
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.family.metaTitle} · FamilyFinance` };
+}
 
 export default async function FamilyPage() {
   const user = await getCurrentUser();
   const m = user.membership;
   if (!m || m.status !== "ACTIVE") redirect("/panel");
+  const { t, locale } = await getT();
+  const fmt = (d: Date) => formatDate(d, locale);
 
   const isParent = m.role === "PARENT";
   const familyId = m.family.id;
@@ -44,6 +50,7 @@ export default async function FamilyPage() {
 
   return (
     <>
+      <BackToSettings />
       <h1 className="text-2xl font-semibold text-zinc-900">{m.family.name}</h1>
       <p className="mt-1 text-zinc-600">
         {m.family.currency} · {m.family.timezone}
@@ -51,13 +58,13 @@ export default async function FamilyPage() {
 
       {isParent && (
         <Card className="mt-6">
-          <h2 className="mb-3 font-semibold text-zinc-900">Invitar a un integrante</h2>
+          <h2 className="mb-3 font-semibold text-zinc-900">{t.family.inviteTitle}</h2>
           <InviteForm emailConfigured={isEmailConfigured()} />
         </Card>
       )}
 
       <Card className="mt-4 overflow-hidden p-0">
-        <h2 className="px-5 pt-5 font-semibold text-zinc-900">Integrantes ({members.length})</h2>
+        <h2 className="px-5 pt-5 font-semibold text-zinc-900">{t.family.members(members.length)}</h2>
         <ul className="mt-3 divide-y divide-zinc-100">
           {members.map((mem) => {
             const isMe = mem.id === m.id;
@@ -65,26 +72,26 @@ export default async function FamilyPage() {
               <li key={mem.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
                   <p className="font-medium text-zinc-900">
-                    {mem.user.name} {isMe && <span className="text-sm font-normal text-zinc-500">(tú)</span>}
+                    {mem.user.name} {isMe && <span className="text-sm font-normal text-zinc-500">{t.family.youTag}</span>}
                   </p>
                   <p className="truncate text-sm text-zinc-500">
-                    {mem.user.email} · desde {dateFmt.format(mem.joinedAt)}
+                    {mem.user.email} · {t.family.since(fmt(mem.joinedAt))}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={mem.role === "PARENT" ? "emerald" : "zinc"}>
-                    {mem.role === "PARENT" ? "Padre/Madre" : "Miembro"}
+                    {mem.role === "PARENT" ? t.common.parent : t.common.member}
                   </Badge>
-                  {mem.status !== "ACTIVE" && <Badge tone="red">Desactivado</Badge>}
+                  {mem.status !== "ACTIVE" && <Badge tone="red">{t.family.deactivated}</Badge>}
                   {isParent && (
                     <>
                       <InlineAction
                         action={changeMemberRole}
                         fields={{ memberId: mem.id, role: mem.role === "PARENT" ? "MEMBER" : "PARENT" }}
-                        label={mem.role === "PARENT" ? "Hacer miembro" : "Hacer padre/madre"}
+                        label={mem.role === "PARENT" ? t.family.makeMember : t.family.makeParent}
                         confirm={
                           isMe && mem.role === "PARENT"
-                            ? "Dejarás de ser padre/madre y perderás la administración. ¿Continuar?"
+                            ? t.family.confirmSelfDemote
                             : undefined
                         }
                       />
@@ -93,15 +100,15 @@ export default async function FamilyPage() {
                           <InlineAction
                             action={setMemberStatus}
                             fields={{ memberId: mem.id, status: "INACTIVE" }}
-                            label="Desactivar"
+                            label={t.family.deactivate}
                             variant="danger"
-                            confirm={`¿Desactivar a ${mem.user.name}? No podrá operar en la familia hasta que lo reactives.`}
+                            confirm={t.family.confirmDeactivate(mem.user.name)}
                           />
                         ) : (
                           <InlineAction
                             action={setMemberStatus}
                             fields={{ memberId: mem.id, status: "ACTIVE" }}
-                            label="Reactivar"
+                            label={t.family.reactivate}
                           />
                         ))}
                     </>
@@ -115,7 +122,7 @@ export default async function FamilyPage() {
 
       {isParent && invitations.length > 0 && (
         <Card className="mt-4 overflow-hidden p-0">
-          <h2 className="px-5 pt-5 font-semibold text-zinc-900">Invitaciones pendientes</h2>
+          <h2 className="px-5 pt-5 font-semibold text-zinc-900">{t.family.pendingInvites}</h2>
           <ul className="mt-3 divide-y divide-zinc-100">
             {invitations.map((inv) => {
               const expired = inv.expiresAt < now;
@@ -124,19 +131,19 @@ export default async function FamilyPage() {
                   <div className="min-w-0">
                     <p className="truncate font-medium text-zinc-900">{inv.email}</p>
                     <p className="text-sm text-zinc-500">
-                      Código <span className="font-mono tracking-wider text-zinc-800">{inv.code}</span> ·{" "}
-                      {expired ? "caducada" : `caduca el ${dateFmt.format(inv.expiresAt)}`}
+                      {t.family.code} <span className="font-mono tracking-wider text-zinc-800">{inv.code}</span> ·{" "}
+                      {expired ? t.family.expiredLower : t.family.expiresOn(fmt(inv.expiresAt))}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge tone={inv.role === "PARENT" ? "emerald" : "zinc"}>
-                      {inv.role === "PARENT" ? "Padre/Madre" : "Miembro"}
+                      {inv.role === "PARENT" ? t.common.parent : t.common.member}
                     </Badge>
-                    {expired && <Badge tone="amber">Caducada</Badge>}
+                    {expired && <Badge tone="amber">{t.family.expired}</Badge>}
                     <InlineAction
                       action={revokeInvitation}
                       fields={{ invitationId: inv.id }}
-                      label="Revocar"
+                      label={t.family.revoke}
                       variant="danger"
                     />
                   </div>

@@ -8,12 +8,17 @@ import { dateToInput } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { getCounterpartySuggestions, getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
 import { canEditTransaction, getActiveMembers } from "@/services/transactions";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Editar movimiento · FamilyFinance" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.tx.editTitle} · FamilyFinance` };
+}
 
 export default async function EditTransactionPage({ params }: PageProps<"/panel/movimientos/[id]/editar">) {
   const { id } = await params;
   const { user, familyId } = await requireActiveMemberPage();
+  const { t: tr } = await getT();
 
   const t = await prisma.transaction.findFirst({
     where: { id, familyId, deletedAt: null },
@@ -35,14 +40,14 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
   // Incluye a quien ya tenía parte del reparto aunque ahora esté desactivado.
   const members = activeMembers.map((m) => ({ userId: m.userId, name: m.user.name }));
   for (const a of t.allocations) {
-    if (!members.some((m) => m.userId === a.userId)) members.push({ userId: a.userId, name: `${a.user.name} (inactivo)` });
+    if (!members.some((m) => m.userId === a.userId)) members.push({ userId: a.userId, name: tr.tx.inactive(a.user.name) });
   }
 
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">Editar movimiento</h1>
+      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">{tr.tx.editTitle}</h1>
       {t.deletionRequests.length > 0 ? (
-        <Alert kind="info">Este movimiento tiene una solicitud de eliminación pendiente y no se puede editar.</Alert>
+        <Alert kind="info">{tr.tx.pendingDeletionInfo}</Alert>
       ) : (
         <Card>
           <TransactionForm
@@ -52,7 +57,7 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
             paymentMethods={paymentMethods}
             counterparties={counterparties}
             lockScope
-            submitLabel="Guardar cambios"
+            submitLabel={tr.tx.saveChanges}
             initial={{
               type: t.type,
               scope: t.scope,
@@ -66,7 +71,7 @@ export default async function EditTransactionPage({ params }: PageProps<"/panel/
               allocations: Object.fromEntries(t.allocations.map((a) => [a.userId, a.amount.toFixed(2)])),
             }}
           />
-          <p className="mt-4 text-xs text-zinc-500">Cada cambio queda registrado en el historial de la familia.</p>
+          <p className="mt-4 text-xs text-zinc-500">{tr.tx.editAudited}</p>
         </Card>
       )}
     </div>

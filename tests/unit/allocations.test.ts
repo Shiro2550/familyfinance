@@ -10,9 +10,9 @@ describe("reparto de movimientos compartidos", () => {
   it("rechaza una suma menor o mayor al total", () => {
     const menos = parseAllocations({ ana: "100", luis: "100" }, 21000);
     expect(menos.ok).toBe(false);
-    if (!menos.ok) expect(menos.error).toContain("faltan 10.00");
+    if (!menos.ok) expect(menos.error).toEqual({ code: "allocMismatch", sumCents: 20000, totalCents: 21000 });
     const mas = parseAllocations({ ana: "150", luis: "100" }, 21000);
-    if (!mas.ok) expect(mas.error).toContain("sobran 40.00");
+    if (!mas.ok) expect(mas.error).toEqual({ code: "allocMismatch", sumCents: 25000, totalCents: 21000 });
     expect(mas.ok).toBe(false);
   });
 

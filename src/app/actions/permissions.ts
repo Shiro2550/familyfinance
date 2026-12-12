@@ -6,6 +6,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { AccessError, requireActiveMember } from "@/lib/dal";
+import { translateError } from "@/i18n";
+import { getT } from "@/i18n/server";
 import type { FormState } from "@/lib/validations/family";
 import { activePermissionWhere, canAuthorize, canRevoke } from "@/services/permissions";
 
@@ -14,13 +16,13 @@ const EXPIRY_DAYS = ["", "7", "30", "90"] as const;
 const scopeFields = {
   canViewMovements: z.boolean(),
   canViewReports: z.boolean(),
-  expiresIn: z.enum(EXPIRY_DAYS, "Duración no válida."),
+  expiresIn: z.enum(EXPIRY_DAYS, "durationInvalid"),
 };
 
-const requestSchema = z.object({ ownerUserId: z.string().min(1, "Elige a un integrante."), ...scopeFields });
+const requestSchema = z.object({ ownerUserId: z.string().min(1, "chooseMember"), ...scopeFields });
 const grantSchema = z.object({
-  ownerUserId: z.string().min(1, "Elige de quién son los movimientos."),
-  granteeUserId: z.string().min(1, "Elige quién podrá verlos."),
+  ownerUserId: z.string().min(1, "chooseOwner"),
+  granteeUserId: z.string().min(1, "chooseGrantee"),
   ...scopeFields,
 });
 
@@ -40,9 +42,9 @@ async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    if (e instanceof AccessError) return { message: translateError((await getT()).t, e.message) };
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") {
-      return { message: "Alguien hizo un cambio al mismo tiempo. Inténtalo de nuevo." };
+      return { message: (await getT()).t.errors.concurrent };
     }
     throw e;
   }
@@ -50,15 +52,15 @@ async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
 
 /** Comprueba que ambos usuarios sean de la familia y que no exista ya un permiso vigente o pendiente. */
 async function checkPair(tx: Prisma.TransactionClient, familyId: string, ownerUserId: string, granteeUserId: string) {
-  if (ownerUserId === granteeUserId) throw new AccessError("Elige a dos personas distintas.");
+  if (ownerUserId === granteeUserId) throw new AccessError("permTwoPeople");
   const members = await tx.familyMember.findMany({
     where: { familyId, userId: { in: [ownerUserId, granteeUserId] } },
     select: { userId: true, status: true },
   });
   const owner = members.find((m) => m.userId === ownerUserId);
   const grantee = members.find((m) => m.userId === granteeUserId);
-  if (!owner || !grantee) throw new AccessError("Ambas personas deben pertenecer a la familia.");
-  if (grantee.status !== "ACTIVE") throw new AccessError("Quien recibe el acceso debe estar activo en la familia.");
+  if (!owner || !grantee) throw new AccessError("permBothMembers");
+  if (grantee.status !== "ACTIVE") throw new AccessError("permGranteeActive");
 
   const existing = await tx.accessPermission.findFirst({
     where: {
@@ -72,14 +74,14 @@ async function checkPair(tx: Prisma.TransactionClient, familyId: string, ownerUs
   if (existing) {
     throw new AccessError(
       existing.status === "PENDING"
-        ? "Ya hay una solicitud pendiente para este acceso."
-        : "Ese acceso ya está concedido. Revócalo primero si quieres cambiarlo.",
+        ? "permPending"
+        : "permExists",
     );
   }
 }
 
 function needsSomething(d: { canViewMovements: boolean; canViewReports: boolean }) {
-  if (!d.canViewMovements && !d.canViewReports) throw new AccessError("Marca al menos qué se podrá consultar.");
+  if (!d.canViewMovements && !d.canViewReports) throw new AccessError("permNeedsScope");
 }
 
 // ───────────── Solicitar acceso (para mí) ─────────────
@@ -88,7 +90,7 @@ export async function requestAccess(_s: FormState, formData: FormData): Promise<
   return guarded(async () => {
     const { user, familyId } = await requireActiveMember();
     const parsed = requestSchema.safeParse({ ownerUserId: String(formData.get("ownerUserId") ?? ""), ...readScope(formData) });
-    if (!parsed.success) return { message: z.flattenError(parsed.error).fieldErrors.ownerUserId?.[0] ?? "Datos no válidos." };
+    if (!parsed.success) return { message: translateError((await getT()).t, z.flattenError(parsed.error).fieldErrors.ownerUserId?.[0] ?? "invalidData") };
     const d = parsed.data;
     needsSomething(d);
 
@@ -119,7 +121,7 @@ export async function requestAccess(_s: FormState, formData: FormData): Promise<
     );
 
     revalidatePath("/panel/privacidad");
-    return { success: "Solicitud enviada. El propietario o un padre/madre debe aprobarla." };
+    return { success: (await getT()).t.privacy.okRequested };
   });
 }
 
@@ -135,7 +137,7 @@ export async function grantAccess(_s: FormState, formData: FormData): Promise<Fo
     });
     if (!parsed.success) {
       const f = z.flattenError(parsed.error).fieldErrors;
-      return { message: f.granteeUserId?.[0] ?? f.ownerUserId?.[0] ?? "Datos no válidos." };
+      return { message: translateError((await getT()).t, f.granteeUserId?.[0] ?? f.ownerUserId?.[0] ?? "invalidData") };
     }
     const d = parsed.data;
     needsSomething(d);
@@ -145,8 +147,8 @@ export async function grantAccess(_s: FormState, formData: FormData): Promise<Fo
       return {
         message:
           d.granteeUserId === user.id
-            ? "No puedes darte acceso a ti mismo: solicítalo y que lo apruebe otra persona."
-            : "Solo el propietario o un padre/madre puede conceder este acceso.",
+            ? (await getT()).t.errors.permSelfGrant
+            : (await getT()).t.errors.permOwnerOrParent,
       };
     }
 
@@ -180,7 +182,7 @@ export async function grantAccess(_s: FormState, formData: FormData): Promise<Fo
     );
 
     revalidatePath("/panel", "layout");
-    return { success: "Acceso concedido." };
+    return { success: (await getT()).t.privacy.okGranted };
   });
 }
 
@@ -194,17 +196,17 @@ export async function decidePermission(_s: FormState, formData: FormData): Promi
 
     await prisma.$transaction(async (tx) => {
       const p = await tx.accessPermission.findFirst({ where: { id, familyId, status: "PENDING" } });
-      if (!p) throw new AccessError("La solicitud ya no está pendiente.");
+      if (!p) throw new AccessError("reqNotPending");
       const actor = { userId: user.id, role: membership.role, status: membership.status };
       if (!canAuthorize(actor, p.ownerUserId, p.granteeUserId)) {
-        throw new AccessError("No puedes decidir sobre esta solicitud.");
+        throw new AccessError("permCantDecide");
       }
       // updateMany con status PENDING: si otra persona decidió antes, no se pisa.
       const { count } = await tx.accessPermission.updateMany({
         where: { id: p.id, status: "PENDING" },
         data: { status: approve ? "APPROVED" : "DENIED", authorizedById: user.id, decidedAt: new Date() },
       });
-      if (count !== 1) throw new AccessError("La solicitud ya fue decidida.");
+      if (count !== 1) throw new AccessError("reqDecided");
       await audit(tx, {
         familyId,
         actorId: user.id,
@@ -216,7 +218,8 @@ export async function decidePermission(_s: FormState, formData: FormData): Promi
     });
 
     revalidatePath("/panel", "layout");
-    return { success: approve ? "Acceso aprobado." : "Solicitud denegada." };
+    const { t } = await getT();
+    return { success: approve ? t.privacy.okApproved : t.privacy.okDenied };
   });
 }
 
@@ -231,15 +234,15 @@ export async function revokePermission(_s: FormState, formData: FormData): Promi
       const p = await tx.accessPermission.findFirst({
         where: { id, familyId, status: { in: ["PENDING", "APPROVED"] } },
       });
-      if (!p) throw new AccessError("Este acceso ya no está activo.");
+      if (!p) throw new AccessError("permNotActive");
       const actor = { userId: user.id, role: membership.role, status: membership.status };
-      if (!canRevoke(actor, p.ownerUserId, p.granteeUserId)) throw new AccessError("No puedes revocar este acceso.");
+      if (!canRevoke(actor, p.ownerUserId, p.granteeUserId)) throw new AccessError("permCantRevoke");
 
       const { count } = await tx.accessPermission.updateMany({
         where: { id: p.id, status: p.status },
         data: { status: "REVOKED", decidedAt: new Date() },
       });
-      if (count !== 1) throw new AccessError("Este acceso cambió. Recarga la página.");
+      if (count !== 1) throw new AccessError("permChanged");
       await audit(tx, {
         familyId,
         actorId: user.id,
@@ -251,6 +254,6 @@ export async function revokePermission(_s: FormState, formData: FormData): Promi
     });
 
     revalidatePath("/panel", "layout");
-    return { success: "Acceso revocado." };
+    return { success: (await getT()).t.privacy.okRevoked };
   });
 }

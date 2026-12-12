@@ -10,6 +10,8 @@ import { type Allocation, parseAllocations } from "@/lib/allocations";
 import { centsToDecimalString, dateFromInput, dateToInput, toCents } from "@/lib/money";
 import { usableWhere } from "@/services/catalog";
 import { canEditTransaction } from "@/services/transactions";
+import { type Messages, translateError, translateFieldErrors } from "@/i18n";
+import { getT } from "@/i18n/server";
 import {
   transactionSchema,
   type TransactionFormState,
@@ -40,10 +42,12 @@ function readValues(formData: FormData): TransactionFormValues {
  * Valida el formulario y las reglas que dependen de la base de datos
  * (categoría de la familia, integrantes válidos, suma del reparto).
  */
-async function validate(values: TransactionFormValues, familyId: string, userId: string) {
+async function validate(values: TransactionFormValues, familyId: string, userId: string, t: Messages) {
   const parsed = transactionSchema.safeParse(values);
   if (!parsed.success) {
-    return { error: { errors: z.flattenError(parsed.error).fieldErrors, values } as TransactionFormState };
+    return {
+      error: { errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors), values } as TransactionFormState,
+    };
   }
   const data = parsed.data;
   const fail = (field: keyof TransactionFormValues | "allocations", msg: string) => ({
@@ -56,9 +60,9 @@ async function validate(values: TransactionFormValues, familyId: string, userId:
       where: { id: data.categoryId, ...usableWhere(familyId, userId) },
       select: { type: true },
     });
-    if (!cat) return fail("categoryId", "Categoría no válida.");
+    if (!cat) return fail("categoryId", t.errors.catInvalid);
     if (cat.type !== data.type) {
-      return fail("categoryId", `Esta categoría es de ${cat.type === "INCOME" ? "ingresos" : "gastos"}.`);
+      return fail("categoryId", cat.type === "INCOME" ? t.errors.catIsIncome : t.errors.catIsExpense);
     }
   }
 
@@ -67,20 +71,33 @@ async function validate(values: TransactionFormValues, familyId: string, userId:
       where: { id: data.paymentMethodId, ...usableWhere(familyId, userId) },
       select: { id: true },
     });
-    if (!pm) return fail("paymentMethodId", "Método de pago no válido.");
+    if (!pm) return fail("paymentMethodId", t.errors.pmInvalid);
   }
 
   // El reparto solo existe en movimientos compartidos y es opcional.
   let allocations: Allocation[] = [];
   if (data.scope === "SHARED" && data.distribute) {
     const parsedAlloc = parseAllocations(values.allocations, data.amount);
-    if (!parsedAlloc.ok) return fail("allocations", parsedAlloc.error);
+    if (!parsedAlloc.ok) {
+      const e = parsedAlloc.error;
+      if (e.code !== "allocMismatch") return fail("allocations", t.errors[e.code]);
+      const diff = e.totalCents - e.sumCents;
+      return fail(
+        "allocations",
+        t.tx.allocMismatch(
+          centsToDecimalString(e.sumCents),
+          centsToDecimalString(e.totalCents),
+          centsToDecimalString(Math.abs(diff)),
+          diff > 0,
+        ),
+      );
+    }
     allocations = parsedAlloc.allocations;
 
     const validMembers = await prisma.familyMember.count({
       where: { familyId, userId: { in: allocations.map((a) => a.userId) } },
     });
-    if (validMembers !== allocations.length) return fail("allocations", "El reparto incluye a alguien que no es de la familia.");
+    if (validMembers !== allocations.length) return fail("allocations", t.errors.allocOutsider);
   } else {
     allocations = [];
   }
@@ -95,12 +112,13 @@ export async function createTransaction(_s: TransactionFormState, formData: Form
   try {
     ctx = await requireActiveMember();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    if (e instanceof AccessError) return { message: translateError((await getT()).t, e.message) };
     throw e;
   }
   const { user, familyId } = ctx;
+  const { t } = await getT();
   const values = readValues(formData);
-  const result = await validate(values, familyId, user.id);
+  const result = await validate(values, familyId, user.id, t);
   if ("error" in result) return result.error;
   const { data, allocations } = result;
 
@@ -156,7 +174,7 @@ export async function updateTransaction(
   try {
     ctx = await requireActiveMember();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    if (e instanceof AccessError) return { message: translateError((await getT()).t, e.message) };
     throw e;
   }
   const { user, familyId } = ctx;
@@ -166,15 +184,16 @@ export async function updateTransaction(
     include: { allocations: true, deletionRequests: { where: { status: "PENDING" }, select: { id: true } } },
   });
   if (!current || !canEditTransaction(current, user.id)) {
-    return { message: "No tienes permiso para editar este movimiento." };
+    return { message: (await getT()).t.errors.txNoPermission };
   }
   if (current.deletionRequests.length > 0) {
-    return { message: "Este movimiento tiene una solicitud de eliminación pendiente y no se puede editar." };
+    return { message: (await getT()).t.errors.txPendingDeletion };
   }
 
+  const { t } = await getT();
   const values = readValues(formData);
   values.scope = current.scope; // el alcance no se cambia al editar
-  const result = await validate(values, familyId, user.id);
+  const result = await validate(values, familyId, user.id, t);
   if ("error" in result) return result.error;
   const { data, allocations } = result;
 

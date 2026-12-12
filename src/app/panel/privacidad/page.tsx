@@ -8,10 +8,15 @@ import { requireActiveMemberPage } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { canAuthorize, canRevoke, isExpired } from "@/services/permissions";
 import { getActiveMembers } from "@/services/transactions";
+import { BackToSettings } from "@/components/back-to-settings";
+import type { Messages } from "@/i18n";
+import { formatDate } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Privacidad · FamilyFinance" };
-
-const dateFmt = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Panama" });
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.privacy.metaTitle} · FamilyFinance` };
+}
 
 type Perm = Awaited<ReturnType<typeof loadPermissions>>[number];
 
@@ -42,6 +47,9 @@ export default async function PrivacyPage() {
   const isParent = membership.role === "PARENT";
   const actor = { userId: user.id, role: membership.role, status: membership.status };
   const now = new Date();
+  const { t, locale } = await getT();
+  const P = t.privacy;
+  const you = t.common.you;
 
   const [perms, members] = await Promise.all([loadPermissions(familyId, user.id, isParent), getActiveMembers(familyId)]);
 
@@ -63,23 +71,23 @@ export default async function PrivacyPage() {
       <div className="min-w-0">
         <p className="text-sm font-medium text-zinc-900">{who}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-          <StatusBadge p={p} now={now} />
+          <StatusBadge p={p} now={now} t={t} />
           <span>{scopeText(p)}</span>
-          {p.authorizedBy && p.status !== "PENDING" && <span>· decidió {p.authorizedBy.name}</span>}
+          {p.authorizedBy && p.status !== "PENDING" && <span>{P.decidedBy(p.authorizedBy.name)}</span>}
         </p>
       </div>
       <div className="flex flex-wrap items-start gap-2">
         {p.status === "PENDING" && canAuthorize(actor, p.ownerUserId, p.granteeUserId) && (
           <>
-            <InlineAction action={decidePermission} fields={{ permissionId: p.id, decision: "approve" }} label="Aprobar" variant="primary" />
-            <InlineAction action={decidePermission} fields={{ permissionId: p.id, decision: "deny" }} label="Denegar" variant="danger" />
+            <InlineAction action={decidePermission} fields={{ permissionId: p.id, decision: "approve" }} label={P.approve} variant="primary" />
+            <InlineAction action={decidePermission} fields={{ permissionId: p.id, decision: "deny" }} label={P.deny} variant="danger" />
           </>
         )}
         {isLive(p) && canRevoke(actor, p.ownerUserId, p.granteeUserId) && !(p.status === "PENDING" && canAuthorize(actor, p.ownerUserId, p.granteeUserId)) && (
           <InlineAction
             action={revokePermission}
             fields={{ permissionId: p.id }}
-            label={p.status === "PENDING" ? "Cancelar" : p.granteeUserId === user.id ? "Renunciar" : "Revocar"}
+            label={p.status === "PENDING" ? P.cancel : p.granteeUserId === user.id ? P.giveUp : P.revoke}
             variant="danger"
           />
         )}
@@ -89,30 +97,30 @@ export default async function PrivacyPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold text-zinc-900">Privacidad</h1>
+      <BackToSettings />
+      <h1 className="text-2xl font-semibold text-zinc-900">{P.metaTitle}</h1>
       <p className="mt-1 max-w-2xl text-zinc-600">
-        Tus movimientos privados solo los ves tú. Para que otra persona los vea hace falta un permiso, que puede dar el
-        propietario o un padre/madre. Nadie puede darse acceso a sí mismo.
+        {P.intro}
       </p>
 
       {toDecide.length > 0 && (
-        <Section title={`Solicitudes por decidir (${toDecide.length})`} highlight>
-          {toDecide.map((p) => row(p, <>{p.grantee.name} quiere ver los movimientos de {p.ownerUserId === user.id ? "ti" : p.owner.name}</>))}
+        <Section title={P.toDecide(toDecide.length)} highlight>
+          {toDecide.map((p) => row(p, P.wantsToSee(p.grantee.name, p.ownerUserId === user.id ? you : p.owner.name)))}
         </Section>
       )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card className="overflow-hidden p-0">
-          <h2 className="px-5 pt-5 font-semibold text-zinc-900">Quién puede ver mis movimientos</h2>
+          <h2 className="px-5 pt-5 font-semibold text-zinc-900">{P.whoSeesMine}</h2>
           {onMine.length === 0 ? (
-            <p className="px-5 pt-2 text-sm text-zinc-600">Nadie más. Tus movimientos privados son solo tuyos.</p>
+            <p className="px-5 pt-2 text-sm text-zinc-600">{P.nobody}</p>
           ) : (
             <ul className="mt-2 divide-y divide-zinc-100">{onMine.map((p) => row(p, p.grantee.name))}</ul>
           )}
           <div className="border-t border-zinc-100 bg-zinc-50/60 p-5">
-            <h3 className="mb-3 text-sm font-medium text-zinc-800">Dar acceso a mis movimientos</h3>
+            <h3 className="mb-3 text-sm font-medium text-zinc-800">{P.giveAccess}</h3>
             {others.length === 0 ? (
-              <p className="text-sm text-zinc-500">No hay otros integrantes activos.</p>
+              <p className="text-sm text-zinc-500">{P.noOthers}</p>
             ) : (
               <PermissionForm mode="grant" grantees={others} />
             )}
@@ -120,16 +128,16 @@ export default async function PrivacyPage() {
         </Card>
 
         <Card className="overflow-hidden p-0">
-          <h2 className="px-5 pt-5 font-semibold text-zinc-900">Movimientos de otros que puedo ver</h2>
+          <h2 className="px-5 pt-5 font-semibold text-zinc-900">{P.othersISee}</h2>
           {mineOnOthers.length === 0 ? (
-            <p className="px-5 pt-2 text-sm text-zinc-600">Ninguno por ahora.</p>
+            <p className="px-5 pt-2 text-sm text-zinc-600">{P.noneYet}</p>
           ) : (
             <ul className="mt-2 divide-y divide-zinc-100">{mineOnOthers.map((p) => row(p, p.owner.name))}</ul>
           )}
           <div className="border-t border-zinc-100 bg-zinc-50/60 p-5">
-            <h3 className="mb-3 text-sm font-medium text-zinc-800">Solicitar acceso</h3>
+            <h3 className="mb-3 text-sm font-medium text-zinc-800">{P.requestAccess}</h3>
             {others.length === 0 ? (
-              <p className="text-sm text-zinc-500">No hay otros integrantes activos.</p>
+              <p className="text-sm text-zinc-500">{P.noOthers}</p>
             ) : (
               <PermissionForm mode="request" owners={others} />
             )}
@@ -139,42 +147,43 @@ export default async function PrivacyPage() {
 
       {isParent && (
         <Card className="mt-4 overflow-hidden p-0">
-          <h2 className="px-5 pt-5 font-semibold text-zinc-900">Permisos entre otros integrantes</h2>
-          <p className="px-5 text-xs text-zinc-500">Como padre/madre puedes concederlos o revocarlos, pero no dártelos a ti.</p>
+          <h2 className="px-5 pt-5 font-semibold text-zinc-900">{P.betweenOthers}</h2>
+          <p className="px-5 text-xs text-zinc-500">{P.betweenOthersHint}</p>
           {familyLive.length === 0 ? (
-            <p className="px-5 pt-2 text-sm text-zinc-600">No hay permisos activos entre otros integrantes.</p>
+            <p className="px-5 pt-2 text-sm text-zinc-600">{P.noneBetween}</p>
           ) : (
             <ul className="mt-2 divide-y divide-zinc-100">
-              {familyLive.map((p) => row(p, <>{p.grantee.name} → movimientos de {p.owner.name}</>))}
+              {familyLive.map((p) => row(p, P.movementsOf(p.grantee.name, p.owner.name)))}
             </ul>
           )}
           <div className="border-t border-zinc-100 bg-zinc-50/60 p-5">
-            <h3 className="mb-3 text-sm font-medium text-zinc-800">Conceder acceso entre integrantes</h3>
+            <h3 className="mb-3 text-sm font-medium text-zinc-800">{P.grantBetween}</h3>
             <PermissionForm mode="admin" owners={everyone} grantees={others} />
           </div>
         </Card>
       )}
 
       {history.length > 0 && (
-        <Section title="Historial reciente">
-          {history.map((p) => row(p, <>{p.granteeUserId === user.id ? "Tú" : p.grantee.name} → movimientos de {p.ownerUserId === user.id ? "ti" : p.owner.name}</>))}
+        <Section title={P.recentHistory}>
+          {history.map((p) => row(p, P.movementsOf(p.granteeUserId === user.id ? t.common.youSubject : p.grantee.name, p.ownerUserId === user.id ? you : p.owner.name)))}
         </Section>
       )}
     </>
   );
 
   function scopeText(p: Perm) {
-    const what = [p.canViewMovements && "movimientos", p.canViewReports && "reportes"].filter(Boolean).join(" y ");
-    const until = p.expiresAt ? `hasta el ${dateFmt.format(p.expiresAt)}` : "sin caducidad";
+    const what = [p.canViewMovements && P.movements, p.canViewReports && P.reports].filter(Boolean).join(P.and);
+    const until = p.expiresAt ? P.until(formatDate(p.expiresAt, locale)) : P.noExpiry;
     return `${what} · ${until}`;
   }
 }
 
-function StatusBadge({ p, now }: { p: Perm; now: Date }) {
-  if (p.status === "PENDING") return <Badge tone="amber">Pendiente</Badge>;
-  if (p.status === "APPROVED") return isExpired(p, now) ? <Badge>Caducado</Badge> : <Badge tone="emerald">Activo</Badge>;
-  if (p.status === "DENIED") return <Badge tone="red">Denegado</Badge>;
-  return <Badge>Revocado</Badge>;
+function StatusBadge({ p, now, t }: { p: Perm; now: Date; t: Messages }) {
+  const P = t.privacy;
+  if (p.status === "PENDING") return <Badge tone="amber">{P.pending}</Badge>;
+  if (p.status === "APPROVED") return isExpired(p, now) ? <Badge>{P.expired}</Badge> : <Badge tone="emerald">{P.active}</Badge>;
+  if (p.status === "DENIED") return <Badge tone="red">{P.denied}</Badge>;
+  return <Badge>{P.revoked}</Badge>;
 }
 
 function Section({ title, children, highlight }: { title: string; children: ReactNode; highlight?: boolean }) {

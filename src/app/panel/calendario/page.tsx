@@ -5,12 +5,17 @@ import { requireActiveMemberPage } from "@/lib/dal";
 import { MONTH_RE, dateToInput, monthRange, toCents, todayIn } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
 import { canEditTransaction, getVisibleWhere } from "@/services/transactions";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Calendario · FamilyFinance" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.cal.metaTitle} · FamilyFinance` };
+}
 
 export default async function CalendarPage({ searchParams }: PageProps<"/panel/calendario">) {
   const { user, membership, familyId } = await requireActiveMemberPage();
   const sp = await searchParams;
+  const { t: tr } = await getT();
   const today = todayIn(membership.family.timezone);
   const month = typeof sp.mes === "string" && MONTH_RE.test(sp.mes) ? sp.mes : today.slice(0, 7);
 
@@ -42,17 +47,16 @@ export default async function CalendarPage({ searchParams }: PageProps<"/panel/c
     type: t.type,
     scope: t.scope,
     cents: toCents(t.amount),
-    label: t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? "Ingreso" : "Gasto"),
+    label: t.description || (t.category && categoryLabel(t.category)) || (t.type === "INCOME" ? tr.common.income : tr.common.expense),
     category: (t.category ? categoryLabel(t.category) : null),
     editable: canEditTransaction(t, user.id),
   }));
 
   return (
     <>
-      <h1 className="mb-1 text-2xl font-semibold text-zinc-900">Calendario</h1>
+      <h1 className="mb-1 text-2xl font-semibold text-zinc-900">{tr.cal.metaTitle}</h1>
       <p className="mb-5 text-sm text-zinc-600">
-        Tus movimientos privados y los compartidos de la familia, según la fecha del movimiento. Pulsa un día para ver el
-        detalle.
+        {tr.cal.intro}
       </p>
       <FinanceCalendar month={month} today={today} items={items} />
     </>

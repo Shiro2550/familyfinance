@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import type { AuthFormState } from "@/lib/validations/auth";
+import { useT } from "@/i18n/client";
 
 type Props = {
   mode: "login" | "signup";
@@ -13,13 +14,14 @@ type Props = {
 export function AuthForm({ mode, action, next }: Props) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const isSignup = mode === "signup";
+  const t = useT();
 
   return (
     <form action={formAction} className="flex flex-col gap-4" noValidate>
       {next && <input type="hidden" name="next" value={next} />}
       {isSignup && (
         <Field
-          label="Nombre"
+          label={t.auth.name}
           name="name"
           autoComplete="name"
           defaultValue={state?.values?.name}
@@ -27,7 +29,7 @@ export function AuthForm({ mode, action, next }: Props) {
         />
       )}
       <Field
-        label="Correo electrónico"
+        label={t.auth.email}
         name="email"
         type="email"
         autoComplete="email"
@@ -35,12 +37,12 @@ export function AuthForm({ mode, action, next }: Props) {
         errors={state?.errors?.email}
       />
       <Field
-        label="Contraseña"
+        label={t.auth.password}
         name="password"
         type="password"
         autoComplete={isSignup ? "new-password" : "current-password"}
         errors={state?.errors?.password}
-        hint={isSignup ? "Mínimo 8 caracteres, con letras y números." : undefined}
+        hint={isSignup ? t.auth.passwordHint : undefined}
       />
 
       {state?.message && (
@@ -54,16 +56,16 @@ export function AuthForm({ mode, action, next }: Props) {
         disabled={pending}
         className="mt-2 rounded-lg bg-emerald-600 px-4 py-2.5 font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
       >
-        {pending ? "Un momento…" : isSignup ? "Crear cuenta" : "Iniciar sesión"}
+        {pending ? t.auth.wait : isSignup ? t.auth.signup : t.auth.login}
       </button>
 
       <p className="text-center text-sm text-zinc-600">
-        {isSignup ? "¿Ya tienes cuenta? " : "¿No tienes cuenta? "}
+        {isSignup ? t.auth.haveAccount : t.auth.noAccount}
         <Link
           href={`${isSignup ? "/login" : "/registro"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}
           className="font-medium text-emerald-700 hover:underline"
         >
-          {isSignup ? "Inicia sesión" : "Regístrate"}
+          {isSignup ? t.auth.goLogin : t.auth.goSignup}
         </Link>
       </p>
     </form>

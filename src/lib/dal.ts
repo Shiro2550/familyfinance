@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { SESSION_COOKIE, decrypt } from "@/lib/session";
+import type { ErrorKey } from "@/i18n";
 
 // Capa de acceso a datos: toda página o acción protegida
 // obtiene al usuario desde aquí, nunca desde datos del cliente.
@@ -39,7 +40,12 @@ export const getCurrentUser = cache(async () => {
   return user;
 });
 
-export class AccessError extends Error {}
+/** Error de permisos. El mensaje es una clave de t.errors (se traduce al mostrarlo). */
+export class AccessError extends Error {
+  constructor(key: ErrorKey) {
+    super(key);
+  }
+}
 
 /**
  * Devuelve el usuario y su membresía ACTIVA. Lanza AccessError si
@@ -49,8 +55,8 @@ export class AccessError extends Error {}
 export async function requireActiveMember() {
   const user = await getCurrentUser();
   const m = user.membership;
-  if (!m) throw new AccessError("No perteneces a ninguna familia.");
-  if (m.status !== "ACTIVE") throw new AccessError("Tu acceso a la familia está desactivado.");
+  if (!m) throw new AccessError("notMember");
+  if (m.status !== "ACTIVE") throw new AccessError("accessDisabled");
   return { user, membership: m, familyId: m.family.id };
 }
 
@@ -66,7 +72,7 @@ export async function requireActiveMemberPage() {
 export async function requireParent() {
   const ctx = await requireActiveMember();
   if (ctx.membership.role !== "PARENT") {
-    throw new AccessError("Solo un padre o madre de la familia puede hacer esto.");
+    throw new AccessError("parentOnly");
   }
   return ctx;
 }

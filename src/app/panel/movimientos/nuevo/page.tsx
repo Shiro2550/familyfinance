@@ -6,12 +6,17 @@ import { requireActiveMemberPage } from "@/lib/dal";
 import { DATE_RE, todayIn } from "@/lib/money";
 import { getCounterpartySuggestions, getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
 import { getActiveMembers } from "@/services/transactions";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Nuevo movimiento · FamilyFinance" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.tx.newTitle} · FamilyFinance` };
+}
 
 export default async function NewTransactionPage({ searchParams }: PageProps<"/panel/movimientos/nuevo">) {
   const { user, membership, familyId } = await requireActiveMemberPage();
   const { tipo, alcance, fecha } = await searchParams;
+  const { t } = await getT();
   const [members, categories, paymentMethods, counterparties] = await Promise.all([
     getActiveMembers(familyId),
     getUsableCategories(familyId, user.id),
@@ -21,7 +26,7 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/p
 
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">Nuevo movimiento</h1>
+      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">{t.tx.newTitle}</h1>
       <Card>
         <TransactionForm
           action={createTransaction}
@@ -29,7 +34,7 @@ export default async function NewTransactionPage({ searchParams }: PageProps<"/p
           categories={categories}
           paymentMethods={paymentMethods}
           counterparties={counterparties}
-          submitLabel="Guardar movimiento"
+          submitLabel={t.tx.save}
           initial={{
             type: tipo === "ingreso" ? "INCOME" : "EXPENSE",
             scope: alcance === "compartido" ? "SHARED" : "INDIVIDUAL",

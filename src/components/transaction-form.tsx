@@ -6,6 +6,7 @@ import { toTree } from "@/lib/catalog-rules";
 import { centsToDecimalString, parseCents } from "@/lib/money";
 import type { TransactionFormState, TransactionFormValues } from "@/lib/validations/transaction";
 import { Alert, Button, FieldError, inputClass } from "@/components/ui";
+import { useLocale, useT } from "@/i18n/client";
 
 type Props = {
   action: (state: TransactionFormState, formData: FormData) => Promise<TransactionFormState>;
@@ -31,6 +32,8 @@ export function TransactionForm({
   submitLabel,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, undefined);
+  const t = useT();
+  const locale = useLocale();
   const v = state?.values ?? initial;
   const err = state?.errors ?? {};
 
@@ -44,8 +47,8 @@ export function TransactionForm({
   const totalCents = parseCents(amount) ?? 0;
   const sumCents = Object.values(allocs).reduce((s, x) => s + (parseCents(x) ?? 0), 0);
   const diff = totalCents - sumCents;
-  const categoryTree = toTree(categories.filter((c) => c.type === type));
-  const mine = (c: { ownerUserId: string | null }) => (c.ownerUserId ? " · solo yo" : "");
+  const categoryTree = toTree(categories.filter((c) => c.type === type), locale);
+  const mine = (c: { ownerUserId: string | null }) => (c.ownerUserId ? t.tx.onlyMeTag : "");
 
   function splitEqually() {
     if (!totalCents || members.length === 0) return;
@@ -63,40 +66,40 @@ export function TransactionForm({
       {state?.message && <Alert kind="error">{state.message}</Alert>}
 
       <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-zinc-800">Tipo</legend>
+        <legend className="mb-1.5 text-sm font-medium text-zinc-800">{t.tx.type}</legend>
         <Segmented
           name="type"
           value={type}
-          onChange={(t) => {
-            setType(t);
-            if (!categories.some((c) => c.id === categoryId && c.type === t)) setCategoryId("");
+          onChange={(nt) => {
+            setType(nt);
+            if (!categories.some((c) => c.id === categoryId && c.type === nt)) setCategoryId("");
           }}
           options={[
-            { value: "EXPENSE", label: "Gasto", tone: "red" },
-            { value: "INCOME", label: "Ingreso", tone: "emerald" },
+            { value: "EXPENSE", label: t.common.expense, tone: "red" },
+            { value: "INCOME", label: t.common.income, tone: "emerald" },
           ]}
         />
       </fieldset>
 
       <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-zinc-800">¿De quién es?</legend>
+        <legend className="mb-1.5 text-sm font-medium text-zinc-800">{t.tx.whose}</legend>
         <Segmented
           name="scope"
           value={scope}
           onChange={setScope}
           disabled={lockScope}
           options={[
-            { value: "INDIVIDUAL", label: "Solo mío", hint: "Privado: solo tú lo ves" },
-            { value: "SHARED", label: "Compartido", hint: "De la familia: todos lo ven" },
+            { value: "INDIVIDUAL", label: t.tx.onlyMine, hint: t.tx.onlyMineHint },
+            { value: "SHARED", label: t.tx.sharedOne, hint: t.tx.sharedHint },
           ]}
         />
-        {lockScope && <p className="mt-1 text-xs text-zinc-500">El alcance no se puede cambiar al editar.</p>}
+        {lockScope && <p className="mt-1 text-xs text-zinc-500">{t.tx.scopeLocked}</p>}
       </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="amount" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            Importe (USD)
+            {t.tx.amount}
           </label>
           <div className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">$</span>
@@ -116,7 +119,7 @@ export function TransactionForm({
         </div>
         <div>
           <label htmlFor="transactionDate" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            Fecha del movimiento
+            {t.tx.date}
           </label>
           <input
             id="transactionDate"
@@ -134,7 +137,7 @@ export function TransactionForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="categoryId" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            Categoría
+            {t.tx.category}
           </label>
           <select
             id="categoryId"
@@ -145,7 +148,7 @@ export function TransactionForm({
             aria-describedby="category-error"
             className={inputClass}
           >
-            <option value="">Sin categoría</option>
+            <option value="">{t.tx.noCategory}</option>
             {categoryTree.map((g) =>
               g.children.length === 0 ? (
                 <option key={g.id} value={g.id}>
@@ -155,7 +158,8 @@ export function TransactionForm({
               ) : (
                 <optgroup key={g.id} label={g.name}>
                   <option value={g.id}>
-                    {g.name} (general){mine(g)}
+                    {g.name} {t.tx.general}
+                    {mine(g)}
                   </option>
                   {g.children.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -171,13 +175,13 @@ export function TransactionForm({
         </div>
         <div>
           <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            Descripción <span className="font-normal text-zinc-500">(opcional)</span>
+            {t.tx.description} <span className="font-normal text-zinc-500">{t.common.optional}</span>
           </label>
           <input
             id="description"
             name="description"
             maxLength={200}
-            placeholder={type === "INCOME" ? "Ej.: Salario de diciembre" : "Ej.: Compra semanal"}
+            placeholder={type === "INCOME" ? t.tx.descIncomePh : t.tx.descExpensePh}
             defaultValue={v.description}
             aria-invalid={err.description ? true : undefined}
             className={inputClass}
@@ -189,7 +193,7 @@ export function TransactionForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor="paymentMethodId" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            Método de pago <span className="font-normal text-zinc-500">(opcional)</span>
+            {t.tx.paymentMethod} <span className="font-normal text-zinc-500">{t.common.optional}</span>
           </label>
           <select
             id="paymentMethodId"
@@ -199,7 +203,7 @@ export function TransactionForm({
             aria-describedby="pm-error"
             className={inputClass}
           >
-            <option value="">Sin indicar</option>
+            <option value="">{t.tx.notSpecified}</option>
             {paymentMethods.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -211,7 +215,7 @@ export function TransactionForm({
         </div>
         <div>
           <label htmlFor="counterparty" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            {type === "INCOME" ? "De quién" : "Para quién"} <span className="font-normal text-zinc-500">(opcional)</span>
+            {type === "INCOME" ? t.tx.fromWhom : t.tx.forWhom} <span className="font-normal text-zinc-500">{t.common.optional}</span>
           </label>
           <input
             id="counterparty"
@@ -219,7 +223,7 @@ export function TransactionForm({
             list="counterparty-list"
             maxLength={100}
             autoComplete="off"
-            placeholder={type === "INCOME" ? "Ej.: Empresa XYZ" : "Ej.: Juan (jardinero), Banco General"}
+            placeholder={type === "INCOME" ? t.tx.fromPh : t.tx.forPh}
             defaultValue={v.counterparty}
             aria-invalid={err.counterparty ? true : undefined}
             aria-describedby="counterparty-error"
@@ -244,7 +248,7 @@ export function TransactionForm({
               onChange={(e) => setDistribute(e.target.checked)}
               className="size-4 accent-emerald-600"
             />
-            Repartir entre integrantes <span className="font-normal text-zinc-500">(opcional)</span>
+            {t.tx.distribute} <span className="font-normal text-zinc-500">{t.common.optional}</span>
           </label>
 
           {distribute && (
@@ -272,16 +276,18 @@ export function TransactionForm({
               ))}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 text-sm">
                 <Button type="button" variant="secondary" onClick={splitEqually} className="px-2.5 py-1 text-xs">
-                  Partes iguales
+                  {t.tx.splitEqually}
                 </Button>
                 <p className={`tabular-nums ${diff === 0 ? "text-emerald-700" : "text-amber-700"}`} aria-live="polite">
-                  Repartido ${centsToDecimalString(sumCents)} de ${centsToDecimalString(totalCents)}
-                  {diff !== 0 && totalCents > 0 && ` · ${diff > 0 ? "faltan" : "sobran"} $${centsToDecimalString(Math.abs(diff))}`}
+                  {t.tx.distributed(centsToDecimalString(sumCents), centsToDecimalString(totalCents))}
+                  {diff !== 0 &&
+                    totalCents > 0 &&
+                    (diff > 0 ? t.tx.missing : t.tx.extra)(centsToDecimalString(Math.abs(diff)))}
                   {diff === 0 && totalCents > 0 && " ✓"}
                 </p>
               </div>
               <p className="text-xs text-zinc-500">
-                El reparto solo explica quién pone cuánto: el total de la familia cuenta el importe una sola vez.
+                {t.tx.splitNote}
               </p>
             </div>
           )}
@@ -295,10 +301,10 @@ export function TransactionForm({
 
       <div className="flex items-center justify-end gap-2">
         <Link href="/panel/movimientos" className="rounded-lg px-3.5 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">
-          Cancelar
+          {t.common.cancel}
         </Link>
         <Button type="submit" disabled={pending}>
-          {pending ? "Guardando…" : submitLabel}
+          {pending ? t.common.saving : submitLabel}
         </Button>
       </div>
     </form>

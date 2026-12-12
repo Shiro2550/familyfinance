@@ -12,6 +12,13 @@ datasource db {
 
 // ───────────── Enumeraciones ─────────────
 
+// Idioma de la interfaz: español, inglés y chino simplificado.
+enum Locale {
+  es
+  en
+  zh
+}
+
 enum FamilyRole {
   PARENT
   MEMBER
@@ -61,6 +68,7 @@ model User {
   name         String
   email        String   @unique
   passwordHash String
+  locale       Locale   @default(es)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

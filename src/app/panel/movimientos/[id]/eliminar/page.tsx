@@ -5,15 +5,21 @@ import { notFound } from "next/navigation";
 import { DeletionRequestForm } from "@/components/deletion-form";
 import { Alert, Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
-import { formatCents, formatDay, toCents } from "@/lib/money";
+import { formatCents, toCents } from "@/lib/money";
+import { formatDay } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 import { prisma } from "@/lib/prisma";
 import { canRequestDeletion } from "@/services/deletions";
 
-export const metadata: Metadata = { title: "Eliminar movimiento · FamilyFinance" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.tx.deleteTitle} · FamilyFinance` };
+}
 
 export default async function DeleteTransactionPage({ params }: PageProps<"/panel/movimientos/[id]/eliminar">) {
   const { id } = await params;
   const { user, membership, familyId } = await requireActiveMemberPage();
+  const { t: tr, locale } = await getT();
 
   const t = await prisma.transaction.findFirst({
     where: { id, familyId, deletedAt: null },
@@ -30,13 +36,13 @@ export default async function DeleteTransactionPage({ params }: PageProps<"/pane
 
   return (
     <div className="mx-auto max-w-xl">
-      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">Eliminar movimiento</h1>
+      <h1 className="mb-4 text-2xl font-semibold text-zinc-900">{tr.tx.deleteTitle}</h1>
       <Card>
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-4">
           <div>
-            <p className="font-medium text-zinc-900">{t.description || (t.category && categoryLabel(t.category)) || (isIncome ? "Ingreso" : "Gasto")}</p>
+            <p className="font-medium text-zinc-900">{t.description || (t.category && categoryLabel(t.category)) || (isIncome ? tr.common.income : tr.common.expense)}</p>
             <p className="text-sm text-zinc-500">
-              {formatDay(t.transactionDate)} · {t.scope === "SHARED" ? "Compartido" : "Privado"}
+              {formatDay(t.transactionDate, locale)} · {t.scope === "SHARED" ? tr.common.shared : tr.common.private}
               {t.category && t.description ? ` · ${categoryLabel(t.category)}` : ""}
             </p>
           </div>
@@ -49,19 +55,17 @@ export default async function DeleteTransactionPage({ params }: PageProps<"/pane
         {t.deletionRequests.length > 0 ? (
           <div className="mt-4">
             <Alert kind="info">
-              Ya hay una solicitud pendiente para este movimiento.{" "}
+              {tr.tx.alreadyRequested}{" "}
               <Link href="/panel/solicitudes" className="font-medium underline">
-                Ver solicitudes
+                {tr.tx.seeRequests}
               </Link>
             </Alert>
           </div>
         ) : (
           <>
             <p className="my-4 text-sm text-zinc-600">
-              Para eliminar un movimiento hace falta la aprobación de un padre o madre (que no seas tú). Mientras la
-              solicitud esté pendiente, el movimiento no se puede editar. Si se aprueba, deja de contar en balances y
-              calendario, pero queda en el historial.
-              {t.scope === "INDIVIDUAL" && " Quien revise la solicitud verá este movimiento privado."}
+              {tr.tx.deleteExplain}
+              {t.scope === "INDIVIDUAL" && tr.tx.deletePrivateNote}
             </p>
             <DeletionRequestForm transactionId={t.id} />
           </>

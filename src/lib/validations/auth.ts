@@ -1,19 +1,21 @@
 import { z } from "zod";
 
+// Los mensajes son claves de t.errors: la acción los traduce al idioma del usuario.
+
 export const signupSchema = z.object({
-  name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres.").max(80),
-  email: z.string().trim().toLowerCase().pipe(z.email("Correo electrónico no válido.")),
+  name: z.string().trim().min(2, "nameMin").max(80),
+  email: z.string().trim().toLowerCase().pipe(z.email("emailInvalid")),
   password: z
     .string()
-    .min(8, "La contraseña debe tener al menos 8 caracteres.")
-    .max(72, "La contraseña es demasiado larga.")
-    .regex(/[a-zA-Z]/, "Debe contener al menos una letra.")
-    .regex(/[0-9]/, "Debe contener al menos un número."),
+    .min(8, "passwordMin")
+    .max(72, "passwordMax")
+    .regex(/[a-zA-Z]/, "passwordLetter")
+    .regex(/[0-9]/, "passwordNumber"),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email("Correo electrónico no válido.")),
-  password: z.string().min(1, "Escribe tu contraseña."),
+  email: z.string().trim().toLowerCase().pipe(z.email("emailInvalid")),
+  password: z.string().min(1, "passwordRequired"),
 });
 
 export type AuthFormState =

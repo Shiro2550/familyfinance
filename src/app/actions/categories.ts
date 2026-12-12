@@ -7,17 +7,19 @@ import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/audit";
 import { canCreateIn, canManage, parentError } from "@/lib/catalog-rules";
 import { AccessError, requireActiveMember } from "@/lib/dal";
+import { translateError, translateFieldErrors } from "@/i18n";
+import { getT } from "@/i18n/server";
 import type { FormState } from "@/lib/validations/family";
 
 // Categorías y métodos de pago.
 // - De la familia: los crean, renombran y borran los padres.
 // - Personales: cada integrante gestiona los suyos y nadie más los ve.
 
-const nameField = z.string().trim().min(2, "Mínimo 2 caracteres.").max(40, "Máximo 40 caracteres.");
-const scopeField = z.enum(["family", "personal"], "Elige para quién es.");
+const nameField = z.string().trim().min(2, "min2").max(40, "max40");
+const scopeField = z.enum(["family", "personal"], "chooseScope");
 const createCategorySchema = z.object({
   name: nameField,
-  type: z.enum(["INCOME", "EXPENSE"], "Elige el tipo."),
+  type: z.enum(["INCOME", "EXPENSE"], "chooseType"),
   scope: scopeField,
   parentId: z.string().trim().transform((s) => s || null),
 });
@@ -28,9 +30,9 @@ async function guarded(fn: () => Promise<FormState>): Promise<FormState> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AccessError) return { message: e.message };
+    if (e instanceof AccessError) return { message: translateError((await getT()).t, e.message) };
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      return { message: "Ya existe uno con ese nombre en el mismo lugar." };
+      return { message: (await getT()).t.errors.duplicateName };
     }
     throw e;
   }
@@ -58,15 +60,15 @@ export async function createCategory(_s: FormState, formData: FormData): Promise
       parentId: String(formData.get("parentId") ?? ""),
     };
     const parsed = createCategorySchema.safeParse(values);
-    if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors, values };
+    if (!parsed.success) return { errors: translateFieldErrors((await getT()).t, z.flattenError(parsed.error).fieldErrors), values };
     const d = parsed.data;
-    if (!canCreateIn(d.scope, me)) return { message: "Solo un padre o madre puede crear categorías de la familia." };
+    if (!canCreateIn(d.scope, me)) return { message: (await getT()).t.errors.catFamilyParentOnly };
     const ownerUserId = d.scope === "personal" ? user.id : null;
 
     if (d.parentId) {
       const parent = await prisma.category.findFirst({ where: { id: d.parentId, familyId } });
-      const err = parent ? parentError({ ownerUserId, type: d.type }, parent, user.id) : "Grupo no válido.";
-      if (err) return { message: err, values };
+      const err = parent ? parentError({ ownerUserId, type: d.type }, parent, user.id) : "groupInvalid";
+      if (err) return { message: (await getT()).t.errors[err], values };
     }
 
     await prisma.$transaction(async (tx) => {
@@ -81,7 +83,8 @@ export async function createCategory(_s: FormState, formData: FormData): Promise
         details: ownerUserId ? { personal: true } : { name: d.name, type: d.type },
       });
     });
-    return done(d.parentId ? "Categoría creada dentro del grupo." : "Categoría creada.");
+    const { t } = await getT();
+    return done(d.parentId ? t.cat.okCreatedInGroup : t.cat.okCreated);
   });
 }
 
@@ -89,11 +92,11 @@ export async function renameCategory(_s: FormState, formData: FormData): Promise
   return guarded(async () => {
     const { user, familyId, me } = await actor();
     const parsed = renameSchema.safeParse({ id: formData.get("id"), name: formData.get("name") });
-    if (!parsed.success) return { message: z.flattenError(parsed.error).fieldErrors.name?.[0] ?? "Datos no válidos." };
+    if (!parsed.success) return { message: translateError((await getT()).t, z.flattenError(parsed.error).fieldErrors.name?.[0] ?? "invalidData") };
 
     await prisma.$transaction(async (tx) => {
       const c = await tx.category.findFirst({ where: { id: parsed.data.id, familyId } });
-      if (!c || !canManage(c, me)) throw new AccessError("No puedes cambiar esta categoría.");
+      if (!c || !canManage(c, me)) throw new AccessError("catCantRename");
       if (c.name === parsed.data.name) return;
       await tx.category.update({ where: { id: c.id }, data: { name: parsed.data.name } });
       await audit(tx, {
@@ -105,7 +108,7 @@ export async function renameCategory(_s: FormState, formData: FormData): Promise
         details: c.ownerUserId ? { personal: true } : { from: c.name, to: parsed.data.name },
       });
     });
-    return done("Nombre cambiado.");
+    return done((await getT()).t.cat.okRenamed);
   });
 }
 
@@ -119,10 +122,10 @@ export async function deleteCategory(_s: FormState, formData: FormData): Promise
         where: { id, familyId },
         include: { _count: { select: { transactions: true, children: true } } },
       });
-      if (!c || !canManage(c, me)) throw new AccessError("No puedes borrar esta categoría.");
-      if (c._count.children > 0) throw new AccessError("Primero borra o vacía las categorías de este grupo.");
+      if (!c || !canManage(c, me)) throw new AccessError("catCantDelete");
+      if (c._count.children > 0) throw new AccessError("catHasChildren");
       // Se conserva si tiene movimientos (incluso eliminados) para no perder historial.
-      if (c._count.transactions > 0) throw new AccessError("No se puede borrar porque tiene movimientos. Puedes renombrarla.");
+      if (c._count.transactions > 0) throw new AccessError("catHasTx");
       await tx.category.delete({ where: { id: c.id } });
       await audit(tx, {
         familyId,
@@ -133,7 +136,7 @@ export async function deleteCategory(_s: FormState, formData: FormData): Promise
         details: c.ownerUserId ? { personal: true } : { name: c.name, type: c.type },
       });
     });
-    return done("Categoría eliminada.");
+    return done((await getT()).t.cat.okDeleted);
   });
 }
 
@@ -144,8 +147,8 @@ export async function createPaymentMethod(_s: FormState, formData: FormData): Pr
     const { user, familyId, me } = await actor();
     const values = { name: String(formData.get("name") ?? ""), scope: String(formData.get("scope") ?? "personal") };
     const parsed = createMethodSchema.safeParse(values);
-    if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors, values };
-    if (!canCreateIn(parsed.data.scope, me)) return { message: "Solo un padre o madre puede crear métodos de la familia." };
+    if (!parsed.success) return { errors: translateFieldErrors((await getT()).t, z.flattenError(parsed.error).fieldErrors), values };
+    if (!canCreateIn(parsed.data.scope, me)) return { message: (await getT()).t.errors.pmFamilyParentOnly };
     const ownerUserId = parsed.data.scope === "personal" ? user.id : null;
 
     await prisma.$transaction(async (tx) => {
@@ -159,7 +162,7 @@ export async function createPaymentMethod(_s: FormState, formData: FormData): Pr
         details: ownerUserId ? { personal: true } : { name: parsed.data.name },
       });
     });
-    return done("Método de pago creado.");
+    return done((await getT()).t.cat.okPmCreated);
   });
 }
 
@@ -167,11 +170,11 @@ export async function renamePaymentMethod(_s: FormState, formData: FormData): Pr
   return guarded(async () => {
     const { user, familyId, me } = await actor();
     const parsed = renameSchema.safeParse({ id: formData.get("id"), name: formData.get("name") });
-    if (!parsed.success) return { message: z.flattenError(parsed.error).fieldErrors.name?.[0] ?? "Datos no válidos." };
+    if (!parsed.success) return { message: translateError((await getT()).t, z.flattenError(parsed.error).fieldErrors.name?.[0] ?? "invalidData") };
 
     await prisma.$transaction(async (tx) => {
       const m = await tx.paymentMethod.findFirst({ where: { id: parsed.data.id, familyId } });
-      if (!m || !canManage(m, me)) throw new AccessError("No puedes cambiar este método.");
+      if (!m || !canManage(m, me)) throw new AccessError("pmCantRename");
       if (m.name === parsed.data.name) return;
       await tx.paymentMethod.update({ where: { id: m.id }, data: { name: parsed.data.name } });
       await audit(tx, {
@@ -183,7 +186,7 @@ export async function renamePaymentMethod(_s: FormState, formData: FormData): Pr
         details: m.ownerUserId ? { personal: true } : { from: m.name, to: parsed.data.name },
       });
     });
-    return done("Nombre cambiado.");
+    return done((await getT()).t.cat.okRenamed);
   });
 }
 
@@ -194,8 +197,8 @@ export async function deletePaymentMethod(_s: FormState, formData: FormData): Pr
 
     await prisma.$transaction(async (tx) => {
       const m = await tx.paymentMethod.findFirst({ where: { id, familyId }, include: { _count: { select: { transactions: true } } } });
-      if (!m || !canManage(m, me)) throw new AccessError("No puedes borrar este método.");
-      if (m._count.transactions > 0) throw new AccessError("No se puede borrar porque tiene movimientos. Puedes renombrarlo.");
+      if (!m || !canManage(m, me)) throw new AccessError("pmCantDelete");
+      if (m._count.transactions > 0) throw new AccessError("pmHasTx");
       await tx.paymentMethod.delete({ where: { id: m.id } });
       await audit(tx, {
         familyId,
@@ -206,6 +209,6 @@ export async function deletePaymentMethod(_s: FormState, formData: FormData): Pr
         details: m.ownerUserId ? { personal: true } : { name: m.name },
       });
     });
-    return done("Método de pago eliminado.");
+    return done((await getT()).t.cat.okPmDeleted);
   });
 }

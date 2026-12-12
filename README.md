@@ -27,11 +27,12 @@ Para ver la base de datos en el navegador: `npm run db:studio`.
 ## Pruebas
 
 ```bash
-npm test                 # 63 pruebas (unitarias + integración)
+npm test                 # 69 pruebas (unitarias + integración)
 ```
 
 - **Unitarias** (`tests/unit/`): dinero en centavos, reparto exacto, reglas de
-  permisos y de eliminación, redirecciones seguras y límite de intentos.
+  permisos y de eliminación, redirecciones seguras, límite de intentos e idiomas
+  (los tres diccionarios tienen las mismas claves).
 - **Integración** (`tests/integration/`): usan una base de datos aparte,
   `familyfinance_test`, que se crea y migra sola (Docker debe estar encendido).
   Nunca tocan tus datos de desarrollo. Cubren el consolidado sin duplicar repartos,
@@ -78,6 +79,25 @@ Ambas con la contraseña `Prueba1234`, en la familia "Familia Prueba":
 
 - `ana@prueba.test` — Padre/Madre (creó la familia)
 - `luis@prueba.test` — Padre/Madre (se unió por invitación y luego fue promovido)
+
+## Idiomas y menú
+
+La app está en **español, inglés y chino simplificado (简体)**. El idioma se
+cambia en **Ajustes** (icono ⚙) y se guarda en la cuenta, así se ve igual en el
+celular y en la computadora. Antes de iniciar sesión se usa el idioma del
+navegador, y se puede cambiar con el selector bajo el formulario.
+
+- Menú principal: Inicio, Movimientos, Calendario y Reportes. En el celular es
+  una barra fija abajo, como una app.
+- **Ajustes** reúne Idioma, Categorías, Solicitudes, Privacidad, Mi familia e
+  Historial. El engranaje muestra cuántas cosas esperan tu decisión.
+- Los textos están en `src/i18n/messages/`. Cada sección tiene `es`, `en` y
+  `zh`, y TypeScript avisa si falta una clave en algún idioma.
+- Los errores de validación se guardan como claves (`"emailInvalid"`) y se
+  traducen al mostrarlos.
+- Las categorías y métodos de pago iniciales se crean en el idioma de quien
+  crea la familia. Después son datos normales y no cambian con el idioma.
+- El dinero se muestra siempre en USD con el formato de Panamá.
 
 ## Invitaciones y correo
 
@@ -194,6 +214,9 @@ src/
     panel/solicitudes/   Solicitudes de eliminación y su revisión
     panel/historial/     Auditoría (solo padres)
     panel/reportes/      Reportes y gráficas (Recharts)
+    panel/ajustes/       Ajustes: idioma, cuenta y accesos a las demás secciones
+    actions/settings.ts  Cambiar el idioma
+  i18n/                  Idiomas: configuración, diccionarios y formato de fechas
   components/            Componentes de interfaz
   lib/
     prisma.ts            Cliente de base de datos
@@ -227,3 +250,4 @@ scripts/
 - [x] Fase 5 — Permisos y aprobaciones de eliminación
 - [x] Fase 6 — Reportes, gráficas y pruebas
 - [x] Fase 7 — Publicación gratuita en Vercel + Neon: https://familyfinance-five.vercel.app
+- [x] Extra — Idiomas (español, inglés, chino) y menú con Ajustes

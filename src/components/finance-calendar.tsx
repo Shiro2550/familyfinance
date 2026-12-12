@@ -4,12 +4,18 @@ import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import esLocale from "@fullcalendar/core/locales/es";
+import zhLocale from "@fullcalendar/core/locales/zh-cn";
 import type { DatesSetArg, EventClickArg, EventContentArg } from "@fullcalendar/core";
 import type { DateClickArg } from "@fullcalendar/interaction";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { formatCents } from "@/lib/money";
+import { formatDayTitle } from "@/i18n/format";
+import { useLocale, useT } from "@/i18n/client";
+
+// FullCalendar trae el inglés por defecto (locale "en").
+const FC_LOCALES = { es: esLocale, en: "en", zh: zhLocale } as const;
 
 export type CalendarItem = {
   id: string;
@@ -30,14 +36,10 @@ function localDay(d: Date) {
   return `${localMonth(d)}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-const dayTitleFmt = new Intl.DateTimeFormat("es", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-
 export function FinanceCalendar({ month, today, items }: { month: string; today: string; items: CalendarItem[] }) {
   const router = useRouter();
+  const t = useT();
+  const locale = useLocale();
   const [selected, setSelected] = useState<string>(today.startsWith(month) ? today : `${month}-01`);
 
   const events = useMemo(
@@ -81,13 +83,13 @@ export function FinanceCalendar({ month, today, items }: { month: string; today:
           plugins={[dayGridPlugin, interactionPlugin]}
           initialView="dayGridMonth"
           initialDate={`${month}-01`}
-          locale={esLocale}
+          locale={FC_LOCALES[locale]}
           firstDay={1}
           height="auto"
           fixedWeekCount={false}
           dayMaxEvents={3}
           headerToolbar={{ left: "title", center: "", right: "today prev,next" }}
-          buttonText={{ today: "Hoy" }}
+          buttonText={{ today: t.cal.today }}
           events={events}
           datesSet={onDatesSet}
           dateClick={(arg: DateClickArg) => setSelected(localDay(arg.date))}
@@ -97,31 +99,30 @@ export function FinanceCalendar({ month, today, items }: { month: string; today:
         />
         <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
           <span className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-emerald-500" aria-hidden /> Ingreso
+            <span className="size-2.5 rounded-sm bg-emerald-500" aria-hidden /> {t.common.income}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-red-500" aria-hidden /> Gasto
+            <span className="size-2.5 rounded-sm bg-red-500" aria-hidden /> {t.common.expense}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm border border-dashed border-zinc-500" aria-hidden /> Borde punteado:
-            compartido
+            <span className="size-2.5 rounded-sm border border-dashed border-zinc-500" aria-hidden /> {t.cal.legendShared}
           </span>
         </p>
       </div>
 
       <aside className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm" aria-live="polite">
-        <h2 className="font-semibold text-zinc-900">{capitalize(dayTitleFmt.format(new Date(`${selected}T00:00:00Z`)))}</h2>
+        <h2 className="font-semibold text-zinc-900">{formatDayTitle(selected, locale)}</h2>
         {dayItems.length === 0 ? (
-          <p className="mt-2 text-sm text-zinc-600">No hay movimientos visibles este día.</p>
+          <p className="mt-2 text-sm text-zinc-600">{t.cal.noneThisDay}</p>
         ) : (
           <>
             <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
               <div>
-                <dt className="text-xs text-zinc-500">Ingresos</dt>
+                <dt className="text-xs text-zinc-500">{t.common.incomes}</dt>
                 <dd className="font-semibold tabular-nums text-emerald-700">{formatCents(dayIncome)}</dd>
               </div>
               <div>
-                <dt className="text-xs text-zinc-500">Gastos</dt>
+                <dt className="text-xs text-zinc-500">{t.common.expenses}</dt>
                 <dd className="font-semibold tabular-nums text-red-700">{formatCents(dayExpense)}</dd>
               </div>
             </dl>
@@ -132,12 +133,12 @@ export function FinanceCalendar({ month, today, items }: { month: string; today:
                     <p className="truncate text-sm font-medium text-zinc-900">{i.label}</p>
                     <p className="text-xs text-zinc-500">
                       {i.category && i.category !== i.label ? `${i.category} · ` : ""}
-                      {i.scope === "SHARED" ? "Compartido" : "Privado"}
+                      {i.scope === "SHARED" ? t.common.shared : t.common.private}
                       {i.editable && (
                         <>
                           {" · "}
                           <Link href={`/panel/movimientos/${i.id}/editar`} className="text-emerald-700 hover:underline">
-                            Editar
+                            {t.common.edit}
                           </Link>
                         </>
                       )}
@@ -158,7 +159,7 @@ export function FinanceCalendar({ month, today, items }: { month: string; today:
           href={`/panel/movimientos/nuevo?fecha=${selected}`}
           className="mt-4 block rounded-lg border border-zinc-300 px-3 py-2 text-center text-sm font-medium text-zinc-800 hover:bg-zinc-50"
         >
-          + Agregar movimiento este día
+          {t.cal.addThisDay}
         </Link>
       </aside>
     </div>

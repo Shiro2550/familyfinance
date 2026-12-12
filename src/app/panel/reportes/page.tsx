@@ -6,10 +6,15 @@ import { MonthNav } from "@/components/month-nav";
 import { EXPENSE_COLOR, INCOME_COLOR, TrendChart } from "@/components/report-charts";
 import { Card } from "@/components/ui";
 import { requireActiveMemberPage } from "@/lib/dal";
-import { MONTH_RE, formatCents, formatMonth, monthRange, todayIn } from "@/lib/money";
+import { MONTH_RE, formatCents, todayIn } from "@/lib/money";
+import type { Locale } from "@/i18n/config";
+import type { Messages } from "@/i18n";
+import { formatMonth, formatPercent, formatShortMonth } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 import {
   type CategoryRow,
   type GroupRow,
+  REPORT_KEYS,
   getAllocationShares,
   getByCategory,
   getByCounterparty,
@@ -19,15 +24,18 @@ import {
   resolveSubject,
 } from "@/services/reports";
 
-export const metadata: Metadata = { title: "Reportes · FamilyFinance" };
-
-const shortMonth = new Intl.DateTimeFormat("es", { month: "short", timeZone: "UTC" });
-const pct = new Intl.NumberFormat("es", { style: "percent", maximumFractionDigits: 0 });
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.reports.metaTitle} · FamilyFinance` };
+}
 const MUTED = "#a1a1aa";
 
 export default async function ReportsPage({ searchParams }: PageProps<"/panel/reportes">) {
   const { user, membership, familyId } = await requireActiveMemberPage();
   const sp = await searchParams;
+  const { t, locale } = await getT();
+  const R = t.reports;
+  const fx = { t, locale };
   const month = typeof sp.mes === "string" && MONTH_RE.test(sp.mes) ? sp.mes : todayIn(membership.family.timezone).slice(0, 7);
   const vista = typeof sp.vista === "string" ? sp.vista : "familia";
 
@@ -49,74 +57,74 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
   const href = (m: string, v = vista) => `/panel/reportes?vista=${encodeURIComponent(v)}&mes=${m}`;
   const current = trend[trend.length - 1];
   const chartData = trend.map((p) => ({
-    label: shortMonth.format(monthRange(p.month).start).replace(".", ""),
+    label: formatShortMonth(p.month, locale),
     income: p.incomeCents,
     expense: p.expenseCents,
   }));
   const tabs = [
-    { v: "familia", label: "Familia" },
-    { v: "mio", label: "Mis movimientos" },
+    { v: "familia", label: R.tabFamily },
+    { v: "mio", label: R.tabMine },
     ...owners.map((o) => ({ v: o.id, label: o.name })),
   ];
   const family = subject.kind === "family";
-  const who = family ? "la familia" : subject.isMe ? "tus movimientos privados" : `los movimientos privados de ${subject.name}`;
-  const sharedNote = family ? "Solo movimientos compartidos." : undefined;
+  const who = family ? R.whoFamily : subject.isMe ? R.whoMine : R.whoOther(subject.name);
+  const sharedNote = family ? R.sharedOnly : undefined;
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Reportes</h1>
-          <p className="mt-1 text-zinc-600">Estadísticas de {who}.</p>
+          <h1 className="text-2xl font-semibold text-zinc-900">{R.metaTitle}</h1>
+          <p className="mt-1 text-zinc-600">{R.statsOf(who)}</p>
         </div>
         <MonthNav month={month} href={(m) => href(m)} />
       </div>
 
-      <nav aria-label="Qué ver" className="mt-4 flex flex-wrap gap-1.5">
-        {tabs.map((t) => (
+      <nav aria-label={R.whatToSee} className="mt-4 flex flex-wrap gap-1.5">
+        {tabs.map((tab) => (
           <Link
-            key={t.v}
-            href={href(month, t.v)}
-            aria-current={t.v === vista ? "page" : undefined}
+            key={tab.v}
+            href={href(month, tab.v)}
+            aria-current={tab.v === vista ? "page" : undefined}
             className={`rounded-full border px-3 py-1 text-sm ${
-              t.v === vista
+              tab.v === vista
                 ? "border-emerald-600 bg-emerald-50 font-medium text-emerald-800"
                 : "border-zinc-300 text-zinc-600 hover:bg-zinc-100"
             }`}
           >
-            {t.label}
+            {tab.label}
           </Link>
         ))}
       </nav>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <Stat label={`Ingresos · ${formatMonth(month)}`} cents={current.incomeCents} />
-        <Stat label={`Gastos · ${formatMonth(month)}`} cents={current.expenseCents} />
-        <Stat label="Balance" cents={current.balanceCents} signed />
+        <Stat label={`${t.common.incomes} · ${formatMonth(month, locale)}`} cents={current.incomeCents} />
+        <Stat label={`${t.common.expenses} · ${formatMonth(month, locale)}`} cents={current.expenseCents} />
+        <Stat label={t.common.balance} cents={current.balanceCents} signed />
       </div>
 
       {/* En pantallas grandes: gráfico a la izquierda y desglose principal a la derecha. */}
       <div className="mt-4 grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <h2 className="font-semibold text-zinc-900">Ingresos y gastos de los últimos 6 meses</h2>
+          <h2 className="font-semibold text-zinc-900">{R.trend}</h2>
           <div className="mt-3">
             <TrendChart data={chartData} />
           </div>
           <details className="mt-3 text-sm">
-            <summary className="cursor-pointer text-zinc-600 hover:text-zinc-900">Ver como tabla</summary>
+            <summary className="cursor-pointer text-zinc-600 hover:text-zinc-900">{R.asTable}</summary>
             <table className="mt-2 w-full text-left tabular-nums">
               <thead className="text-xs text-zinc-500">
                 <tr>
-                  <th className="py-1 font-medium">Mes</th>
-                  <th className="py-1 text-right font-medium">Ingresos</th>
-                  <th className="py-1 text-right font-medium">Gastos</th>
-                  <th className="py-1 text-right font-medium">Balance</th>
+                  <th className="py-1 font-medium">{R.month}</th>
+                  <th className="py-1 text-right font-medium">{t.common.incomes}</th>
+                  <th className="py-1 text-right font-medium">{t.common.expenses}</th>
+                  <th className="py-1 text-right font-medium">{t.common.balance}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 text-zinc-800">
                 {trend.map((p) => (
                   <tr key={p.month}>
-                    <td className="py-1.5">{formatMonth(p.month)}</td>
+                    <td className="py-1.5">{formatMonth(p.month, locale)}</td>
                     <td className="py-1.5 text-right">{formatCents(p.incomeCents)}</td>
                     <td className="py-1.5 text-right">{formatCents(p.expenseCents)}</td>
                     <td className={`py-1.5 text-right ${p.balanceCents < 0 ? "text-red-700" : ""}`}>{formatCents(p.balanceCents)}</td>
@@ -127,40 +135,46 @@ export default async function ReportsPage({ searchParams }: PageProps<"/panel/re
           </details>
         </Card>
 
-        <Section title="Gastos por grupo" note={sharedNote}>
-          <GroupBreakdown rows={expenses} color={EXPENSE_COLOR} empty="No hay gastos este mes." />
+        <Section title={R.expenseByGroup} note={sharedNote}>
+          <GroupBreakdown rows={expenses} color={EXPENSE_COLOR} empty={R.noExpenses} fx={fx} />
         </Section>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2 2xl:grid-cols-4">
-        <Section title="Ingresos por grupo" note={sharedNote}>
-          <GroupBreakdown rows={incomes} color={INCOME_COLOR} empty="No hay ingresos este mes." />
+        <Section title={R.incomeByGroup} note={sharedNote}>
+          <GroupBreakdown rows={incomes} color={INCOME_COLOR} empty={R.noIncomes} fx={fx} />
         </Section>
-        <Section title="Gastos por método de pago" note={sharedNote}>
-          <Breakdown rows={methods.map((r) => ({ ...r, muted: r.name === "Sin indicar" }))} color={EXPENSE_COLOR} empty="No hay gastos este mes." />
+        <Section title={R.byMethod} note={sharedNote}>
+          <Breakdown
+            rows={methods.map((r) => ({ ...r, muted: r.name === REPORT_KEYS.unspecified }))}
+            color={EXPENSE_COLOR}
+            empty={R.noExpenses}
+            fx={fx}
+          />
         </Section>
-        <Section title="¿A quién se pagó?" note={family ? "Compartidos con «Para quién»." : "Gastos con «Para quién»."}>
-          <Breakdown rows={payees} color={EXPENSE_COLOR} empty="Ningún gasto indica para quién fue." />
+        <Section title={R.paidTo} note={family ? R.paidToNoteFamily : R.paidToNote}>
+          <Breakdown rows={payees} color={EXPENSE_COLOR} empty={R.noPayee} fx={fx} />
         </Section>
         {family ? (
-          <Section title="Reparto de los gastos compartidos" note="Cuánto le toca a cada integrante.">
+          <Section title={R.shares} note={R.sharesNote}>
             <Breakdown
-              rows={shares.map((r) => ({ ...r, muted: r.name === "Sin repartir" }))}
+              rows={shares.map((r) => ({ ...r, muted: r.name === REPORT_KEYS.unallocated }))}
               color={EXPENSE_COLOR}
-              empty="No hay gastos compartidos este mes."
+              empty={R.noShared}
+              fx={fx}
             />
           </Section>
         ) : (
-          <Section title="¿De quién se recibió?" note="Ingresos con «De quién».">
-            <Breakdown rows={payers} color={INCOME_COLOR} empty="Ningún ingreso indica de quién fue." />
+          <Section title={R.receivedFrom} note={R.receivedFromNote}>
+            <Breakdown rows={payers} color={INCOME_COLOR} empty={R.noPayer} fx={fx} />
           </Section>
         )}
       </div>
 
       <p className="mt-4 text-xs text-zinc-500">
         {family
-          ? "La evolución mensual incluye los movimientos privados de cada integrante, solo como total. Los desgloses usan únicamente los compartidos."
-          : "Para ver los reportes de otra persona necesitas su permiso (en Privacidad)."}
+          ? R.footFamily
+          : R.footOther}
       </p>
     </>
   );
@@ -195,16 +209,34 @@ function Bar({ value, max, color }: { value: number; max: number; color: string 
   );
 }
 
-function Amount({ row }: { row: CategoryRow }) {
+type Fx = { t: Messages; locale: Locale };
+
+/** Traduce los nombres especiales (REPORT_KEYS); el resto se muestra tal cual. */
+function rowName(name: string, t: Messages) {
+  const entry = Object.entries(REPORT_KEYS).find(([, v]) => v === name);
+  return entry ? t.reports[entry[0] as keyof typeof REPORT_KEYS] : name;
+}
+
+function Amount({ row, locale }: { row: CategoryRow; locale: Locale }) {
   return (
     <span className="shrink-0 tabular-nums text-zinc-700">
-      {formatCents(row.cents)} <span className="text-xs text-zinc-500">· {pct.format(row.share)}</span>
+      {formatCents(row.cents)} <span className="text-xs text-zinc-500">· {formatPercent(row.share, locale)}</span>
     </span>
   );
 }
 
 /** Barras horizontales en HTML: legibles, accesibles y con valor siempre visible. */
-function Breakdown({ rows, color, empty }: { rows: (CategoryRow & { muted?: boolean })[]; color: string; empty: string }) {
+function Breakdown({
+  rows,
+  color,
+  empty,
+  fx,
+}: {
+  rows: (CategoryRow & { muted?: boolean })[];
+  color: string;
+  empty: string;
+  fx: Fx;
+}) {
   if (rows.length === 0) return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
   const max = Math.max(...rows.map((r) => r.cents));
   return (
@@ -212,8 +244,8 @@ function Breakdown({ rows, color, empty }: { rows: (CategoryRow & { muted?: bool
       {rows.map((r) => (
         <li key={r.name}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate text-zinc-800">{r.name}</span>
-            <Amount row={r} />
+            <span className="min-w-0 truncate text-zinc-800">{rowName(r.name, fx.t)}</span>
+            <Amount row={r} locale={fx.locale} />
           </div>
           <Bar value={r.cents} max={max} color={r.muted ? MUTED : color} />
         </li>
@@ -223,7 +255,7 @@ function Breakdown({ rows, color, empty }: { rows: (CategoryRow & { muted?: bool
 }
 
 /** Grupo con su total y, debajo, el detalle de sus categorías. */
-function GroupBreakdown({ rows, color, empty }: { rows: GroupRow[]; color: string; empty: string }) {
+function GroupBreakdown({ rows, color, empty, fx }: { rows: GroupRow[]; color: string; empty: string; fx: Fx }) {
   if (rows.length === 0) return <p className="mt-3 text-sm text-zinc-600">{empty}</p>;
   const max = rows[0].cents;
   return (
@@ -231,15 +263,15 @@ function GroupBreakdown({ rows, color, empty }: { rows: GroupRow[]; color: strin
       {rows.map((g) => (
         <li key={g.name}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate font-medium text-zinc-900">{g.name}</span>
-            <Amount row={g} />
+            <span className="min-w-0 truncate font-medium text-zinc-900">{rowName(g.name, fx.t)}</span>
+            <Amount row={g} locale={fx.locale} />
           </div>
-          <Bar value={g.cents} max={max} color={g.name === "Sin categoría" ? MUTED : color} />
+          <Bar value={g.cents} max={max} color={g.name === REPORT_KEYS.uncategorized ? MUTED : color} />
           {g.children.length > 0 && (
             <ul className="ml-3 mt-1.5 flex flex-col gap-0.5 border-l border-zinc-200 pl-3 text-xs">
               {g.children.map((c) => (
                 <li key={c.name} className="flex justify-between gap-3 text-zinc-600">
-                  <span className="truncate">{c.name}</span>
+                  <span className="truncate">{rowName(c.name, fx.t)}</span>
                   <span className="shrink-0 tabular-nums">{formatCents(c.cents)}</span>
                 </li>
               ))}

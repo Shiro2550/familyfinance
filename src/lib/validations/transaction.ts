@@ -4,29 +4,29 @@ import { DATE_RE, parseCents } from "@/lib/money";
 const amountField = z
   .string()
   .trim()
-  .min(1, "Escribe un importe.")
+  .min(1, "amountRequired")
   .transform((s, ctx) => {
     const cents = parseCents(s);
     if (cents === null) {
-      ctx.addIssue({ code: "custom", message: "Importe no válido (ej.: 25.50)." });
+      ctx.addIssue({ code: "custom", message: "amountInvalid" });
       return z.NEVER;
     }
     if (cents <= 0) {
-      ctx.addIssue({ code: "custom", message: "El importe debe ser mayor que cero." });
+      ctx.addIssue({ code: "custom", message: "amountPositive" });
       return z.NEVER;
     }
     return cents;
   });
 
 export const transactionSchema = z.object({
-  type: z.enum(["INCOME", "EXPENSE"], "Elige ingreso o gasto."),
-  scope: z.enum(["INDIVIDUAL", "SHARED"], "Elige individual o compartido."),
+  type: z.enum(["INCOME", "EXPENSE"], "typeRequired"),
+  scope: z.enum(["INDIVIDUAL", "SHARED"], "scopeRequired"),
   amount: amountField,
   transactionDate: z
     .string()
-    .regex(DATE_RE, "Fecha no válida.")
-    .refine((s) => !Number.isNaN(Date.parse(s)), "Fecha no válida.")
-    .refine((s) => s >= "2000-01-01" && s <= "2100-12-31", "Fecha fuera de rango."),
+    .regex(DATE_RE, "dateInvalid")
+    .refine((s) => !Number.isNaN(Date.parse(s)), "dateInvalid")
+    .refine((s) => s >= "2000-01-01" && s <= "2100-12-31", "dateRange"),
   categoryId: z
     .string()
     .trim()
@@ -34,7 +34,7 @@ export const transactionSchema = z.object({
   description: z
     .string()
     .trim()
-    .max(200, "Máximo 200 caracteres.")
+    .max(200, "max200")
     .transform((s) => s || null),
   paymentMethodId: z
     .string()
@@ -43,8 +43,8 @@ export const transactionSchema = z.object({
   counterparty: z
     .string()
     .trim()
-    .max(100, "Máximo 100 caracteres.")
-    .transform((s) => s.replace(/s+/g, " ") || null),
+    .max(100, "max100")
+    .transform((s) => s.replace(/\s+/g, " ") || null),
   distribute: z.boolean(),
 });
 

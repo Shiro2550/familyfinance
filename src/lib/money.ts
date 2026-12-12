@@ -57,11 +57,6 @@ export function todayIn(timeZone = "America/Panama"): string {
   );
 }
 
-const dayFmt = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-export function formatDay(d: Date): string {
-  return dayFmt.format(d);
-}
-
 /** "2026-12" -> rango [1 dic, 1 ene) en UTC. */
 export function monthRange(month: string): { start: Date; end: Date } {
   const [y, m] = month.split("-").map(Number);
@@ -74,8 +69,4 @@ export function shiftMonth(month: string, delta: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-const monthFmt = new Intl.DateTimeFormat("es", { month: "long", year: "numeric", timeZone: "UTC" });
-export function formatMonth(month: string): string {
-  const s = monthFmt.format(monthRange(month).start);
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
+// Para mostrar fechas según el idioma: src/i18n/format.ts (formatDay, formatMonth…).

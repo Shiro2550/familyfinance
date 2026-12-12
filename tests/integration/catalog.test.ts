@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { getUsableCategories } from "@/services/catalog";
-import { getByCategory } from "@/services/reports";
+import { REPORT_KEYS, getByCategory } from "@/services/reports";
 import { makeFamily, makeTx, makeUser, resetDb } from "./helpers";
 
 describe("categorías personales y grupos en la base de datos", () => {
@@ -58,7 +58,7 @@ describe("categorías personales y grupos en la base de datos", () => {
     expect(g.children.map((c) => [c.name, c.cents])).toEqual([
       ["Seguro", 10000],
       ["Membresías", 3000],
-      ["(general)", 2000],
+      [REPORT_KEYS.general, 2000],
     ]);
   });
 });

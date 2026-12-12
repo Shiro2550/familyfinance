@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { grantAccess, requestAccess } from "@/app/actions/permissions";
 import { Alert, Button, inputClass } from "@/components/ui";
+import { useT } from "@/i18n/client";
 
 type Person = { userId: string; name: string };
 
@@ -22,6 +23,8 @@ export function PermissionForm({
 }) {
   const [state, action, pending] = useActionState(mode === "request" ? requestAccess : grantAccess, undefined);
   const id = (k: string) => `${mode}-${k}`;
+  const P = useT().privacy;
+  const t = useT();
 
   return (
     <form action={action} className="flex flex-col gap-3">
@@ -29,11 +32,11 @@ export function PermissionForm({
         {(mode === "request" || mode === "admin") && (
           <div>
             <label htmlFor={id("owner")} className="mb-1 block text-xs font-medium text-zinc-600">
-              {mode === "request" ? "Quiero ver los movimientos de" : "Movimientos de"}
+              {mode === "request" ? P.wantToSee : P.movementsOfLabel}
             </label>
             <select id={id("owner")} name="ownerUserId" defaultValue="" required className={inputClass}>
               <option value="" disabled>
-                Elige a un integrante…
+                {P.chooseMember}
               </option>
               {owners.map((p) => (
                 <option key={p.userId} value={p.userId}>
@@ -46,11 +49,11 @@ export function PermissionForm({
         {(mode === "grant" || mode === "admin") && (
           <div>
             <label htmlFor={id("grantee")} className="mb-1 block text-xs font-medium text-zinc-600">
-              {mode === "grant" ? "Dar acceso a" : "Podrá verlos"}
+              {mode === "grant" ? P.giveAccessTo : P.canSee}
             </label>
             <select id={id("grantee")} name="granteeUserId" defaultValue="" required className={inputClass}>
               <option value="" disabled>
-                Elige a un integrante…
+                {P.chooseMember}
               </option>
               {grantees.map((p) => (
                 <option key={p.userId} value={p.userId}>
@@ -62,26 +65,26 @@ export function PermissionForm({
         )}
         <div>
           <label htmlFor={id("expires")} className="mb-1 block text-xs font-medium text-zinc-600">
-            Duración
+            {P.duration}
           </label>
           <select id={id("expires")} name="expiresIn" defaultValue="30" className={inputClass}>
-            <option value="7">7 días</option>
-            <option value="30">30 días</option>
-            <option value="90">90 días</option>
-            <option value="">Sin caducidad</option>
+            <option value="7">{P.days(7)}</option>
+            <option value="30">{P.days(30)}</option>
+            <option value="90">{P.days(90)}</option>
+            <option value="">{P.noExpiry.charAt(0).toUpperCase() + P.noExpiry.slice(1)}</option>
           </select>
         </div>
       </div>
 
       <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-zinc-700">
-        <legend className="sr-only">Qué se podrá consultar</legend>
+        <legend className="sr-only">{P.whatCanSee}</legend>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="canViewMovements" defaultChecked className="size-4 accent-emerald-600" />
-          Ver sus movimientos
+          {P.seeMovements}
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" name="canViewReports" defaultChecked className="size-4 accent-emerald-600" />
-          Ver sus reportes
+          {P.seeReports}
         </label>
       </fieldset>
 
@@ -90,7 +93,7 @@ export function PermissionForm({
 
       <div>
         <Button type="submit" disabled={pending}>
-          {pending ? "Enviando…" : mode === "request" ? "Solicitar acceso" : "Conceder acceso"}
+          {pending ? t.common.sending : mode === "request" ? P.requestAccess : P.grantAccess}
         </Button>
       </div>
     </form>

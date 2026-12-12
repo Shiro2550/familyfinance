@@ -37,18 +37,18 @@ describe("grupos (dos niveles)", () => {
 
   it("no permite un tercer nivel", () => {
     const seguro = { ...casa, parentId: "casa" };
-    expect(parentError({ ownerUserId: null, type: "EXPENSE" }, seguro, "papa")).toMatch(/dos niveles/);
+    expect(parentError({ ownerUserId: null, type: "EXPENSE" }, seguro, "papa")).toBe("twoLevels");
   });
 
   it("el grupo debe ser del mismo tipo", () => {
-    expect(parentError({ ownerUserId: null, type: "INCOME" }, casa, "papa")).toMatch(/mismo tipo/);
+    expect(parentError({ ownerUserId: null, type: "INCOME" }, casa, "papa")).toBe("sameType");
   });
 
   it("no se puede usar el grupo personal de otro, ni poner una familiar en uno personal", () => {
     const grupoDelHijo = { ...casa, ownerUserId: "hijo" };
-    expect(parentError({ ownerUserId: "papa", type: "EXPENSE" }, grupoDelHijo, "papa")).toBe("Grupo no válido.");
+    expect(parentError({ ownerUserId: "papa", type: "EXPENSE" }, grupoDelHijo, "papa")).toBe("groupInvalid");
     const grupoDelPapa = { ...casa, ownerUserId: "papa" };
-    expect(parentError({ ownerUserId: null, type: "EXPENSE" }, grupoDelPapa, "papa")).toMatch(/grupo de la familia/);
+    expect(parentError({ ownerUserId: null, type: "EXPENSE" }, grupoDelPapa, "papa")).toBe("familyGroup");
   });
 
   it("arma el árbol y la etiqueta «Grupo › Categoría»", () => {

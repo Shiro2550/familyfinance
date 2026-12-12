@@ -5,22 +5,27 @@ import { Alert, Badge, Card, inputClass } from "@/components/ui";
 import { categoryLabel, toTree } from "@/lib/catalog-rules";
 import { getUsableCategories, getUsablePaymentMethods } from "@/services/catalog";
 import { requireActiveMemberPage } from "@/lib/dal";
-import { MONTH_RE, formatCents, formatDay, formatMonth, monthRange, shiftMonth, toCents, todayIn } from "@/lib/money";
+import { MONTH_RE, formatCents, monthRange, shiftMonth, toCents, todayIn } from "@/lib/money";
+import { formatDay, formatMonth } from "@/i18n/format";
+import { getT } from "@/i18n/server";
 import { prisma } from "@/lib/prisma";
 import { canRequestDeletion } from "@/services/deletions";
 import { canEditTransaction, getVisibleWhere } from "@/services/transactions";
 
-export const metadata: Metadata = { title: "Movimientos · FamilyFinance" };
-
-const OK_MESSAGES: Record<string, string> = {
-  creado: "Movimiento guardado.",
-  editado: "Cambios guardados.",
-  "sin-cambios": "No había cambios que guardar.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: `${t.tx.metaTitle} · FamilyFinance` };
+}
 
 export default async function TransactionsPage({ searchParams }: PageProps<"/panel/movimientos">) {
   const { user, membership, familyId } = await requireActiveMemberPage();
   const sp = await searchParams;
+  const { t: tr, locale } = await getT();
+  const OK_MESSAGES: Record<string, string> = {
+    creado: tr.tx.okCreated,
+    editado: tr.tx.okEdited,
+    "sin-cambios": tr.tx.okUnchanged,
+  };
   const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
   const month = MONTH_RE.test(str(sp.mes)) ? str(sp.mes) : todayIn(membership.family.timezone).slice(0, 7);
@@ -93,12 +98,12 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-zinc-900">Movimientos</h1>
+        <h1 className="text-2xl font-semibold text-zinc-900">{tr.tx.metaTitle}</h1>
         <Link
           href="/panel/movimientos/nuevo"
           className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
         >
-          + Nuevo movimiento
+          {tr.tx.newButton}
         </Link>
       </div>
 
@@ -110,11 +115,11 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1">
-          <Link href={link({ mes: shiftMonth(month, -1) })} aria-label="Mes anterior" className="rounded-lg px-2.5 py-1.5 text-zinc-600 hover:bg-zinc-200">
+          <Link href={link({ mes: shiftMonth(month, -1) })} aria-label={tr.common.prevMonth} className="rounded-lg px-2.5 py-1.5 text-zinc-600 hover:bg-zinc-200">
             ←
           </Link>
-          <p className="min-w-40 text-center font-medium text-zinc-900">{formatMonth(month)}</p>
-          <Link href={link({ mes: shiftMonth(month, 1) })} aria-label="Mes siguiente" className="rounded-lg px-2.5 py-1.5 text-zinc-600 hover:bg-zinc-200">
+          <p className="min-w-40 text-center font-medium text-zinc-900">{formatMonth(month, locale)}</p>
+          <Link href={link({ mes: shiftMonth(month, 1) })} aria-label={tr.common.nextMonth} className="rounded-lg px-2.5 py-1.5 text-zinc-600 hover:bg-zinc-200">
             →
           </Link>
         </div>
@@ -122,18 +127,18 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
           <FilterGroup
             current={tipo}
             options={[
-              ["", "Todos"],
-              ["gasto", "Gastos"],
-              ["ingreso", "Ingresos"],
+              ["", tr.tx.all],
+              ["gasto", tr.tx.expenses],
+              ["ingreso", tr.tx.incomes],
             ]}
             href={(v) => link({ tipo: v })}
           />
           <FilterGroup
             current={alcance}
             options={[
-              ["", "Todos"],
-              ["mio", "Míos"],
-              ["compartido", "Compartidos"],
+              ["", tr.tx.all],
+              ["mio", tr.tx.mine],
+              ["compartido", tr.tx.shared],
             ]}
             href={(v) => link({ alcance: v })}
           />
@@ -147,15 +152,15 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
         <input
           name="q"
           defaultValue={q}
-          aria-label="Buscar por descripción o persona"
-          placeholder="Buscar descripción o persona…"
+          aria-label={tr.tx.search}
+          placeholder={tr.tx.searchPh}
           className={inputClass}
         />
-        <select name="cat" defaultValue={cat?.id ?? ""} aria-label="Categoría" className={inputClass}>
-          <option value="">Todas las categorías</option>
-          {toTree(categories).map((g) => (
-            <optgroup key={g.id} label={`${g.name} · ${g.type === "INCOME" ? "ingreso" : "gasto"}`}>
-              <option value={g.id}>{g.children.length ? `${g.name} (todo el grupo)` : g.name}</option>
+        <select name="cat" defaultValue={cat?.id ?? ""} aria-label={tr.tx.category} className={inputClass}>
+          <option value="">{tr.tx.allCategories}</option>
+          {toTree(categories, locale).map((g) => (
+            <optgroup key={g.id} label={tr.tx.groupType(g.name, g.type === "INCOME")}>
+              <option value={g.id}>{g.children.length ? tr.tx.wholeGroup(g.name) : g.name}</option>
               {g.children.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -164,37 +169,37 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
             </optgroup>
           ))}
         </select>
-        <select name="metodo" defaultValue={metodo?.id ?? ""} aria-label="Método de pago" className={inputClass}>
-          <option value="">Todos los métodos</option>
+        <select name="metodo" defaultValue={metodo?.id ?? ""} aria-label={tr.tx.paymentMethod} className={inputClass}>
+          <option value="">{tr.tx.allMethods}</option>
           {methods.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>
           ))}
         </select>
-        <button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700">Filtrar</button>
+        <button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700">{tr.tx.filter}</button>
         {(q || cat || metodo) && (
           <Link href={link({ q: "", cat: "", metodo: "" })} className="self-center px-2 text-sm text-zinc-600 hover:underline">
-            Quitar filtros
+            {tr.tx.clearFilters}
           </Link>
         )}
       </form>
 
       {filtered && transactions.length > 0 && (
         <p className="mt-3 text-sm text-zinc-600">
-          {transactions.length} movimiento{transactions.length === 1 ? "" : "s"} ·{" "}
-          {totalIn > 0 && <span className="text-emerald-700">ingresos {formatCents(totalIn)}</span>}
+          {tr.common.movements(transactions.length)} ·{" "}
+          {totalIn > 0 && <span className="text-emerald-700">{tr.tx.incomeTotal(formatCents(totalIn))}</span>}
           {totalIn > 0 && totalOut > 0 && " · "}
-          {totalOut > 0 && <span className="text-red-700">gastos {formatCents(totalOut)}</span>}
+          {totalOut > 0 && <span className="text-red-700">{tr.tx.expenseTotal(formatCents(totalOut))}</span>}
         </p>
       )}
 
       <Card className="mt-4 overflow-hidden p-0">
         {transactions.length === 0 ? (
           <div className="px-5 py-10 text-center">
-            <p className="text-zinc-600">No hay movimientos en {formatMonth(month).toLowerCase()} con estos filtros.</p>
+            <p className="text-zinc-600">{tr.tx.emptyMonth(formatMonth(month, locale))}</p>
             <Link href="/panel/movimientos/nuevo" className="mt-2 inline-block text-sm font-medium text-emerald-700 hover:underline">
-              Registrar el primero →
+              {tr.tx.addFirst}
             </Link>
           </div>
         ) : (
@@ -211,29 +216,29 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                 <li key={t.id} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-zinc-900">
-                      {t.description || (t.category && categoryLabel(t.category)) || t.counterparty || (isIncome ? "Ingreso" : "Gasto")}
+                      {t.description || (t.category && categoryLabel(t.category)) || t.counterparty || (isIncome ? tr.common.income : tr.common.expense)}
                     </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500">
-                      <span>{formatDay(t.transactionDate)}</span>
+                      <span>{formatDay(t.transactionDate, locale)}</span>
                       {t.description && t.category && <span>· {categoryLabel(t.category)}</span>}
                       {t.counterparty && (t.description || t.category) && (
                         <span>
-                          · {isIncome ? "De" : "Para"}: <span className="text-zinc-700">{t.counterparty}</span>
+                          · {isIncome ? tr.tx.from : tr.tx.to}: <span className="text-zinc-700">{t.counterparty}</span>
                         </span>
                       )}
                       {t.paymentMethod && <span>· {t.paymentMethod.name}</span>}
                       {t.scope === "SHARED" ? (
-                        <Badge tone="sky">Compartido · por {t.createdById === user.id ? "ti" : t.createdBy.name}</Badge>
+                        <Badge tone="sky">{tr.tx.sharedBy(t.createdById === user.id ? tr.common.you : t.createdBy.name)}</Badge>
                       ) : t.ownerUserId === user.id ? (
-                        <Badge>Mío · privado</Badge>
+                        <Badge>{tr.tx.minePrivate}</Badge>
                       ) : (
-                        <Badge tone="amber">Privado de {t.owner?.name} · con permiso</Badge>
+                        <Badge tone="amber">{tr.tx.privateOf(t.owner?.name ?? "")}</Badge>
                       )}
-                      {t.deletionRequests.length > 0 && <Badge tone="red">Eliminación pendiente</Badge>}
+                      {t.deletionRequests.length > 0 && <Badge tone="red">{tr.tx.pendingDeletion}</Badge>}
                     </p>
                     {t.allocations.length > 0 && (
                       <p className="mt-1 text-xs text-zinc-500">
-                        Reparto:{" "}
+                        {tr.tx.split}{" "}
                         {t.allocations
                           .map((a) => `${a.user.name.split(" ")[0]} ${formatCents(toCents(a.amount))}`)
                           .join(" · ")}
@@ -250,7 +255,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                         href={`/panel/movimientos/${t.id}/editar`}
                         className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
                       >
-                        Editar
+                        {tr.common.edit}
                       </Link>
                     )}
                     {deletable && (
@@ -258,7 +263,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
                         href={`/panel/movimientos/${t.id}/eliminar`}
                         className="rounded-lg px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
                       >
-                        Eliminar
+                        {tr.common.delete}
                       </Link>
                     )}
                   </div>
@@ -269,8 +274,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/pan
         )}
       </Card>
       <p className="mt-3 text-xs text-zinc-500">
-        Ves tus movimientos privados, todos los compartidos de la familia y los privados de quienes te dieron permiso
-        (en Privacidad).
+        {tr.tx.footnote}
       </p>
     </>
   );

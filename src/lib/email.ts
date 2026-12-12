@@ -1,5 +1,7 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import type { Locale } from "@/i18n/config";
+import { getMessages } from "@/i18n";
 
 // Envío de correo gratuito con Gmail (SMTP + contraseña de aplicación).
 // Si GMAIL_USER / GMAIL_APP_PASSWORD no están definidos, no se envía nada
@@ -30,35 +32,39 @@ export async function sendInvitationEmail(opts: {
   inviterName: string;
   code: string;
   link: string;
+  /** Idioma del correo: el de quien invita (no sabemos el de quien lo recibe). */
+  locale: Locale;
 }): Promise<{ sent: boolean; error?: string }> {
   if (!isEmailConfigured()) return { sent: false };
 
   const family = escapeHtml(opts.familyName);
   const inviter = escapeHtml(opts.inviterName);
+  const t = getMessages(opts.locale);
+  const e = t.email;
 
   try {
     await getTransporter().sendMail({
       from: `FamilyFinance <${process.env.GMAIL_USER}>`,
       to: opts.to,
-      subject: `${opts.inviterName} te invitó a la familia "${opts.familyName}" en FamilyFinance`,
+      subject: e.subject(opts.inviterName, opts.familyName),
       text:
-        `${opts.inviterName} te invitó a unirte a la familia "${opts.familyName}" en FamilyFinance.\n\n` +
-        `Abre este enlace para unirte: ${opts.link}\n\n` +
-        `O inicia sesión y escribe este código: ${opts.code}\n\n` +
-        `Debes usar una cuenta registrada con este mismo correo. La invitación caduca en 7 días.`,
+        `${e.intro(opts.inviterName, opts.familyName)}\n\n` +
+        `${e.openLink} ${opts.link}\n\n` +
+        `${e.orCode} ${opts.code}\n\n` +
+        e.note,
       html: `
         <div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;color:#18181b">
           <h2 style="margin:0 0 12px">Family<span style="color:#059669">Finance</span></h2>
-          <p><strong>${inviter}</strong> te invitó a unirte a la familia <strong>${family}</strong>.</p>
-          <p><a href="${escapeHtml(opts.link)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Unirme a la familia</a></p>
-          <p>O inicia sesión y escribe este código:</p>
+          <p>${e.introHtml(inviter, family)}</p>
+          <p><a href="${escapeHtml(opts.link)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${e.button}</a></p>
+          <p>${e.orCode}</p>
           <p style="font-size:24px;letter-spacing:4px;font-weight:bold;font-family:monospace">${escapeHtml(opts.code)}</p>
-          <p style="color:#71717a;font-size:13px">Debes usar una cuenta registrada con este mismo correo. La invitación caduca en 7 días.</p>
+          <p style="color:#71717a;font-size:13px">${e.note}</p>
         </div>`,
     });
     return { sent: true };
   } catch (e) {
     console.error("Error enviando correo de invitación:", e);
-    return { sent: false, error: "No se pudo enviar el correo. Comparte el código manualmente." };
+    return { sent: false, error: t.errors.emailSendFailed };
   }
 }

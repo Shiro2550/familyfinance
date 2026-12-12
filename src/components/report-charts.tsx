@@ -2,6 +2,7 @@
 
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatCents } from "@/lib/money";
+import { useT } from "@/i18n/client";
 
 // Paleta categórica validada (daltonismo y contraste): azul = ingresos,
 // naranja = gastos. Como el naranja queda bajo 3:1 sobre blanco, la tabla
@@ -11,6 +12,7 @@ export const EXPENSE_COLOR = "#f47230";
 
 export type TrendPoint = { label: string; income: number; expense: number };
 
+// El dinero se muestra igual en todos los idiomas (USD, formato de Panamá).
 const compact = new Intl.NumberFormat("es-PA", {
   style: "currency",
   currency: "USD",
@@ -20,8 +22,9 @@ const compact = new Intl.NumberFormat("es-PA", {
 });
 
 export function TrendChart({ data }: { data: TrendPoint[] }) {
+  const t = useT();
   return (
-    <div className="h-72 w-full" role="img" aria-label="Gráfico de barras de ingresos y gastos por mes">
+    <div className="h-72 w-full" role="img" aria-label={t.reports.chartLabel}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={2} barCategoryGap="28%">
           <CartesianGrid vertical={false} stroke="#e4e4e7" />
@@ -48,8 +51,8 @@ export function TrendChart({ data }: { data: TrendPoint[] }) {
             itemSorter={null}
             formatter={(value) => <span style={{ color: "#3f3f46", fontSize: 13 }}>{value}</span>}
           />
-          <Bar dataKey="income" name="Ingresos" fill={INCOME_COLOR} radius={[4, 4, 0, 0]} maxBarSize={28} />
-          <Bar dataKey="expense" name="Gastos" fill={EXPENSE_COLOR} radius={[4, 4, 0, 0]} maxBarSize={28} />
+          <Bar dataKey="income" name={t.common.incomes} fill={INCOME_COLOR} radius={[4, 4, 0, 0]} maxBarSize={28} />
+          <Bar dataKey="expense" name={t.common.expenses} fill={EXPENSE_COLOR} radius={[4, 4, 0, 0]} maxBarSize={28} />
         </BarChart>
       </ResponsiveContainer>
     </div>

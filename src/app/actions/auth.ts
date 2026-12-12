@@ -8,6 +8,8 @@ import { createSession, deleteSession } from "@/lib/session";
 import { loginSchema, signupSchema, type AuthFormState } from "@/lib/validations/auth";
 import { safeNext } from "@/lib/safe-next";
 import { getClientIp, loginWaitMinutes, recordLoginAttempt } from "@/services/login-attempts";
+import { translateFieldErrors } from "@/i18n";
+import { getT, setLocaleCookie } from "@/i18n/server";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -17,10 +19,11 @@ export async function signup(_state: AuthFormState, formData: FormData): Promise
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
   };
+  const { t, locale } = await getT();
   const parsed = signupSchema.safeParse(raw);
   if (!parsed.success) {
     return {
-      errors: z.flattenError(parsed.error).fieldErrors,
+      errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors),
       values: { name: raw.name, email: raw.email },
     };
   }
@@ -29,14 +32,15 @@ export async function signup(_state: AuthFormState, formData: FormData): Promise
   const exists = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (exists) {
     return {
-      errors: { email: ["Ya existe una cuenta con este correo."] },
+      errors: { email: [t.errors.emailTaken] },
       values: { name, email },
     };
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   const user = await prisma.user.create({
-    data: { name, email, passwordHash },
+    // La cuenta nueva usa el idioma con el que se registró.
+    data: { name, email, passwordHash, locale },
     select: { id: true },
   });
 
@@ -45,6 +49,7 @@ export async function signup(_state: AuthFormState, formData: FormData): Promise
   });
 
   await createSession(user.id);
+  await setLocaleCookie(locale);
   redirect(safeNext(formData.get("next")));
 }
 
@@ -53,9 +58,10 @@ export async function login(_state: AuthFormState, formData: FormData): Promise<
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
   };
+  const { t } = await getT();
   const parsed = loginSchema.safeParse(raw);
   if (!parsed.success) {
-    return { errors: z.flattenError(parsed.error).fieldErrors, values: { email: raw.email } };
+    return { errors: translateFieldErrors(t, z.flattenError(parsed.error).fieldErrors), values: { email: raw.email } };
   }
 
   const { email, password } = parsed.data;
@@ -65,24 +71,26 @@ export async function login(_state: AuthFormState, formData: FormData): Promise<
   const wait = await loginWaitMinutes(email, ip);
   if (wait > 0) {
     return {
-      message: `Demasiados intentos fallidos. Espera ${wait} minuto${wait === 1 ? "" : "s"} e inténtalo de nuevo.`,
+      message: t.auth.tooManyAttempts(wait),
       values: { email },
     };
   }
 
   const user = await prisma.user.findUnique({
     where: { email },
-    select: { id: true, passwordHash: true },
+    select: { id: true, passwordHash: true, locale: true },
   });
 
   // Mismo mensaje en ambos casos para no revelar qué correos existen.
   const valid = user ? await bcrypt.compare(password, user.passwordHash) : false;
   await recordLoginAttempt(email, ip, Boolean(user && valid));
   if (!user || !valid) {
-    return { message: "Correo o contraseña incorrectos.", values: { email } };
+    return { message: t.errors.badCredentials, values: { email } };
   }
 
   await createSession(user.id);
+  // El idioma de la cuenta manda; la cookie lo recuerda al cerrar sesión.
+  await setLocaleCookie(user.locale);
   redirect(safeNext(formData.get("next")));
 }
 
