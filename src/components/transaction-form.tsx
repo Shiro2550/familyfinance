@@ -4,14 +4,26 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { toTree } from "@/lib/catalog-rules";
 import { centsToDecimalString, parseCents } from "@/lib/money";
-import type { TransactionFormState, TransactionFormValues } from "@/lib/validations/transaction";
+import type {
+  TransactionFormState,
+  TransactionFormValues,
+} from "@/lib/validations/transaction";
 import { Alert, Button, FieldError, inputClass } from "@/components/ui";
 import { useLocale, useT } from "@/i18n/client";
 
 type Props = {
-  action: (state: TransactionFormState, formData: FormData) => Promise<TransactionFormState>;
+  action: (
+    state: TransactionFormState,
+    formData: FormData,
+  ) => Promise<TransactionFormState>;
   members: { userId: string; name: string }[];
-  categories: { id: string; name: string; type: "INCOME" | "EXPENSE"; parentId: string | null; ownerUserId: string | null }[];
+  categories: {
+    id: string;
+    name: string;
+    type: "INCOME" | "EXPENSE";
+    parentId: string | null;
+    ownerUserId: string | null;
+  }[];
   paymentMethods: { id: string; name: string; ownerUserId: string | null }[];
   /** Nombres ya usados en "Para / De quién" (sugerencias). */
   counterparties: string[];
@@ -38,17 +50,24 @@ export function TransactionForm({
   const err = state?.errors ?? {};
 
   const [type, setType] = useState(v.type || "EXPENSE");
-  const [scope, setScope] = useState(v.scope || "INDIVIDUAL");
+  const [scope, setScope] = useState(v.scope || "SHARED");
   const [amount, setAmount] = useState(v.amount);
   const [distribute, setDistribute] = useState(v.distribute);
   const [allocs, setAllocs] = useState<Record<string, string>>(v.allocations);
   const [categoryId, setCategoryId] = useState(v.categoryId);
 
   const totalCents = parseCents(amount) ?? 0;
-  const sumCents = Object.values(allocs).reduce((s, x) => s + (parseCents(x) ?? 0), 0);
+  const sumCents = Object.values(allocs).reduce(
+    (s, x) => s + (parseCents(x) ?? 0),
+    0,
+  );
   const diff = totalCents - sumCents;
-  const categoryTree = toTree(categories.filter((c) => c.type === type), locale);
-  const mine = (c: { ownerUserId: string | null }) => (c.ownerUserId ? t.tx.onlyMeTag : "");
+  const categoryTree = toTree(
+    categories.filter((c) => c.type === type),
+    locale,
+  );
+  const mine = (c: { ownerUserId: string | null }) =>
+    c.ownerUserId ? t.tx.onlyMeTag : "";
 
   function splitEqually() {
     if (!totalCents || members.length === 0) return;
@@ -66,13 +85,16 @@ export function TransactionForm({
       {state?.message && <Alert kind="error">{state.message}</Alert>}
 
       <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-zinc-800">{t.tx.type}</legend>
+        <legend className="mb-1.5 text-sm font-medium text-zinc-800">
+          {t.tx.type}
+        </legend>
         <Segmented
           name="type"
           value={type}
           onChange={(nt) => {
             setType(nt);
-            if (!categories.some((c) => c.id === categoryId && c.type === nt)) setCategoryId("");
+            if (!categories.some((c) => c.id === categoryId && c.type === nt))
+              setCategoryId("");
           }}
           options={[
             { value: "EXPENSE", label: t.common.expense, tone: "red" },
@@ -82,27 +104,40 @@ export function TransactionForm({
       </fieldset>
 
       <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-zinc-800">{t.tx.whose}</legend>
+        <legend className="mb-1.5 text-sm font-medium text-zinc-800">
+          {t.tx.whose}
+        </legend>
         <Segmented
           name="scope"
           value={scope}
           onChange={setScope}
           disabled={lockScope}
           options={[
-            { value: "INDIVIDUAL", label: t.tx.onlyMine, hint: t.tx.onlyMineHint },
             { value: "SHARED", label: t.tx.sharedOne, hint: t.tx.sharedHint },
+            {
+              value: "INDIVIDUAL",
+              label: t.tx.onlyMine,
+              hint: t.tx.onlyMineHint,
+            },
           ]}
         />
-        {lockScope && <p className="mt-1 text-xs text-zinc-500">{t.tx.scopeLocked}</p>}
+        {lockScope && (
+          <p className="mt-1 text-xs text-zinc-500">{t.tx.scopeLocked}</p>
+        )}
       </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="amount" className="mb-1.5 block text-sm font-medium text-zinc-800">
+          <label
+            htmlFor="amount"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
             {t.tx.amount}
           </label>
           <div className="relative">
-            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">$</span>
+            <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-zinc-500">
+              $
+            </span>
             <input
               id="amount"
               name="amount"
@@ -118,7 +153,10 @@ export function TransactionForm({
           <FieldError id="amount-error" errors={err.amount} />
         </div>
         <div>
-          <label htmlFor="transactionDate" className="mb-1.5 block text-sm font-medium text-zinc-800">
+          <label
+            htmlFor="transactionDate"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
             {t.tx.date}
           </label>
           <input
@@ -136,7 +174,10 @@ export function TransactionForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="categoryId" className="mb-1.5 block text-sm font-medium text-zinc-800">
+          <label
+            htmlFor="categoryId"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
             {t.tx.category}
           </label>
           <select
@@ -174,14 +215,22 @@ export function TransactionForm({
           <FieldError id="category-error" errors={err.categoryId} />
         </div>
         <div>
-          <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            {t.tx.description} <span className="font-normal text-zinc-500">{t.common.optional}</span>
+          <label
+            htmlFor="description"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
+            {t.tx.description}{" "}
+            <span className="font-normal text-zinc-500">
+              {t.common.optional}
+            </span>
           </label>
           <input
             id="description"
             name="description"
             maxLength={200}
-            placeholder={type === "INCOME" ? t.tx.descIncomePh : t.tx.descExpensePh}
+            placeholder={
+              type === "INCOME" ? t.tx.descIncomePh : t.tx.descExpensePh
+            }
             defaultValue={v.description}
             aria-invalid={err.description ? true : undefined}
             className={inputClass}
@@ -192,8 +241,14 @@ export function TransactionForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="paymentMethodId" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            {t.tx.paymentMethod} <span className="font-normal text-zinc-500">{t.common.optional}</span>
+          <label
+            htmlFor="paymentMethodId"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
+            {t.tx.paymentMethod}{" "}
+            <span className="font-normal text-zinc-500">
+              {t.common.optional}
+            </span>
           </label>
           <select
             id="paymentMethodId"
@@ -214,8 +269,14 @@ export function TransactionForm({
           <FieldError id="pm-error" errors={err.paymentMethodId} />
         </div>
         <div>
-          <label htmlFor="counterparty" className="mb-1.5 block text-sm font-medium text-zinc-800">
-            {type === "INCOME" ? t.tx.fromWhom : t.tx.forWhom} <span className="font-normal text-zinc-500">{t.common.optional}</span>
+          <label
+            htmlFor="counterparty"
+            className="mb-1.5 block text-sm font-medium text-zinc-800"
+          >
+            {type === "INCOME" ? t.tx.fromWhom : t.tx.forWhom}{" "}
+            <span className="font-normal text-zinc-500">
+              {t.common.optional}
+            </span>
           </label>
           <input
             id="counterparty"
@@ -248,14 +309,20 @@ export function TransactionForm({
               onChange={(e) => setDistribute(e.target.checked)}
               className="size-4 accent-emerald-600"
             />
-            {t.tx.distribute} <span className="font-normal text-zinc-500">{t.common.optional}</span>
+            {t.tx.distribute}{" "}
+            <span className="font-normal text-zinc-500">
+              {t.common.optional}
+            </span>
           </label>
 
           {distribute && (
             <div className="mt-4 flex flex-col gap-2">
               {members.map((m) => (
                 <div key={m.userId} className="flex items-center gap-3">
-                  <label htmlFor={`alloc-${m.userId}`} className="flex-1 truncate text-sm text-zinc-700">
+                  <label
+                    htmlFor={`alloc-${m.userId}`}
+                    className="flex-1 truncate text-sm text-zinc-700"
+                  >
                     {m.name}
                   </label>
                   <div className="relative w-36">
@@ -268,27 +335,40 @@ export function TransactionForm({
                       inputMode="decimal"
                       placeholder="0.00"
                       value={allocs[m.userId] ?? ""}
-                      onChange={(e) => setAllocs({ ...allocs, [m.userId]: e.target.value })}
+                      onChange={(e) =>
+                        setAllocs({ ...allocs, [m.userId]: e.target.value })
+                      }
                       className={`${inputClass} pl-7 text-right tabular-nums`}
                     />
                   </div>
                 </div>
               ))}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 text-sm">
-                <Button type="button" variant="secondary" onClick={splitEqually} className="px-2.5 py-1 text-xs">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={splitEqually}
+                  className="px-2.5 py-1 text-xs"
+                >
                   {t.tx.splitEqually}
                 </Button>
-                <p className={`tabular-nums ${diff === 0 ? "text-emerald-700" : "text-amber-700"}`} aria-live="polite">
-                  {t.tx.distributed(centsToDecimalString(sumCents), centsToDecimalString(totalCents))}
+                <p
+                  className={`tabular-nums ${diff === 0 ? "text-emerald-700" : "text-amber-700"}`}
+                  aria-live="polite"
+                >
+                  {t.tx.distributed(
+                    centsToDecimalString(sumCents),
+                    centsToDecimalString(totalCents),
+                  )}
                   {diff !== 0 &&
                     totalCents > 0 &&
-                    (diff > 0 ? t.tx.missing : t.tx.extra)(centsToDecimalString(Math.abs(diff)))}
+                    (diff > 0 ? t.tx.missing : t.tx.extra)(
+                      centsToDecimalString(Math.abs(diff)),
+                    )}
                   {diff === 0 && totalCents > 0 && " ✓"}
                 </p>
               </div>
-              <p className="text-xs text-zinc-500">
-                {t.tx.splitNote}
-              </p>
+              <p className="text-xs text-zinc-500">{t.tx.splitNote}</p>
             </div>
           )}
           {err.allocations && (
@@ -300,7 +380,10 @@ export function TransactionForm({
       )}
 
       <div className="flex items-center justify-end gap-2">
-        <Link href="/panel/movimientos" className="rounded-lg px-3.5 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">
+        <Link
+          href="/panel/movimientos"
+          className="rounded-lg px-3.5 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
+        >
           {t.common.cancel}
         </Link>
         <Button type="submit" disabled={pending}>
@@ -321,7 +404,12 @@ function Segmented({
   name: string;
   value: string;
   onChange: (v: string) => void;
-  options: { value: string; label: string; hint?: string; tone?: "red" | "emerald" }[];
+  options: {
+    value: string;
+    label: string;
+    hint?: string;
+    tone?: "red" | "emerald";
+  }[];
   disabled?: boolean;
 }) {
   return (
@@ -349,7 +437,9 @@ function Segmented({
                 aria-label={o.hint ? `${o.label}. ${o.hint}` : o.label}
                 className="sr-only"
               />
-              <span className="text-sm font-medium text-zinc-900">{o.label}</span>
+              <span className="text-sm font-medium text-zinc-900">
+                {o.label}
+              </span>
             </span>
             {o.hint && <span className="text-xs text-zinc-500">{o.hint}</span>}
           </label>

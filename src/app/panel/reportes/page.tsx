@@ -216,10 +216,7 @@ export default async function ReportsPage({
         {family ? (
           <Section title={R.shares} note={R.sharesNote}>
             <Breakdown
-              rows={shares.map((r) => ({
-                ...r,
-                muted: r.name === REPORT_KEYS.unallocated,
-              }))}
+              rows={shares}
               color={EXPENSE_COLOR}
               empty={R.noShared}
               fx={fx}

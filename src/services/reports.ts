@@ -172,7 +172,6 @@ export const REPORT_KEYS = {
   general: "\u0000general",
   unspecified: "\u0000unspecified",
   others: "\u0000others",
-  unallocated: "\u0000unallocated",
 } as const;
 export type GroupRow = CategoryRow & { children: CategoryRow[] };
 
@@ -324,35 +323,25 @@ export async function getByCounterparty(
   );
 }
 
-/** Cuánto le toca a cada integrante de los gastos compartidos repartidos del mes. */
+/**
+ * Cuánto le toca a cada integrante de los gastos compartidos REPARTIDOS del mes.
+ * Los compartidos sin reparto no salen aquí (solo cuentan en los totales).
+ */
 export async function getAllocationShares(familyId: string, month: string) {
   const { start, end } = monthRange(month);
-  const [groups, unallocated] = await Promise.all([
-    prisma.transactionAllocation.groupBy({
-      by: ["userId"],
-      where: {
-        transaction: {
-          familyId,
-          deletedAt: null,
-          scope: "SHARED",
-          type: "EXPENSE",
-          transactionDate: { gte: start, lt: end },
-        },
-      },
-      _sum: { amount: true },
-    }),
-    prisma.transaction.aggregate({
-      where: {
+  const groups = await prisma.transactionAllocation.groupBy({
+    by: ["userId"],
+    where: {
+      transaction: {
         familyId,
         deletedAt: null,
         scope: "SHARED",
         type: "EXPENSE",
         transactionDate: { gte: start, lt: end },
-        allocations: { none: {} },
       },
-      _sum: { amount: true },
-    }),
-  ]);
+    },
+    _sum: { amount: true },
+  });
   const users = new Map(
     (
       await prisma.user.findMany({
@@ -361,16 +350,12 @@ export async function getAllocationShares(familyId: string, month: string) {
       })
     ).map((u) => [u.id, u.name]),
   );
-  const rows = groups.map((g) => ({
-    name: users.get(g.userId) ?? "—",
-    cents: g._sum.amount ? toCents(g._sum.amount) : 0,
-  }));
-  const sinRepartir = unallocated._sum.amount
-    ? toCents(unallocated._sum.amount)
-    : 0;
-  if (sinRepartir > 0)
-    rows.push({ name: REPORT_KEYS.unallocated, cents: sinRepartir });
-  return withShares(rows);
+  return withShares(
+    groups.map((g) => ({
+      name: users.get(g.userId) ?? "—",
+      cents: g._sum.amount ? toCents(g._sum.amount) : 0,
+    })),
+  );
 }
 
 export function withShares(
