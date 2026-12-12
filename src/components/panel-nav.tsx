@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { type ReactNode, createContext, use, useEffect, useState } from "react";
 import { useT } from "@/i18n/client";
 
 // Menú principal:
@@ -34,21 +35,66 @@ function isActive(pathname: string, item: Item) {
   );
 }
 
+const PendingContext = createContext(0);
+
+/**
+ * Número de solicitudes por decidir (engranaje de Ajustes). El layout lo
+ * calcula al entrar, pero no se vuelve a renderizar al navegar, así que aquí
+ * se pide de nuevo a /api/pending al cambiar de página, cada minuto y al
+ * volver a la pestaña. Así aparece aunque la solicitud la haga otra persona.
+ */
+export function PendingProvider({
+  initial,
+  enabled,
+  children,
+}: {
+  initial: number;
+  enabled: boolean;
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const [count, setCount] = useState(initial);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const res = await fetch("/api/pending", { cache: "no-store" });
+        if (res.ok && alive)
+          setCount(((await res.json()) as { total: number }).total);
+      } catch {
+        // Sin conexión: se queda el último número conocido.
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [enabled, pathname]);
+
+  return <PendingContext value={count}>{children}</PendingContext>;
+}
+
 /**
  * place "top": enlaces de la cabecera (≥ 768 px).
  * place "bottom": barra inferior del celular. Va fuera de la cabecera: el
  * backdrop-blur de la cabecera haría que "fixed" se colocara dentro de ella.
  */
 export function PanelNav({
-  pending,
   member,
   place,
 }: {
-  pending: number;
   member: boolean;
   place: "top" | "bottom";
 }) {
   const pathname = usePathname();
+  const pending = use(PendingContext);
   const t = useT();
   const main: Item[] = member
     ? [
