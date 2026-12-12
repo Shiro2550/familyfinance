@@ -157,8 +157,9 @@ export default async function PanelPage({ searchParams }: PageProps<"/panel">) {
         </div>
 
           </div>
-        {/* Últimos movimientos */}
-        <Card className="overflow-hidden p-0">
+        {/* Últimos movimientos. En pantallas grandes baja lo que mide el título
+            «Resumen de la familia» para empezar a la altura de las tarjetas. */}
+        <Card className="overflow-hidden p-0 xl:mt-7">
           <div className="flex items-center justify-between px-5 pt-5">
             <h2 className="font-semibold text-zinc-900">{t.home.latest}</h2>
             <Link href={`/panel/movimientos?mes=${month}`} className="text-sm font-medium text-emerald-700 hover:underline">
