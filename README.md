@@ -89,6 +89,9 @@ navegador, y se puede cambiar con el selector bajo el formulario.
 
 - Menú principal: Inicio, Movimientos, Calendario y Reportes. En el celular es
   una barra fija abajo, como una app.
+- Se puede instalar en el celular (PWA, `src/app/manifest.ts`): en Android
+  «Instalar app» o ⋮ → «Agregar a la pantalla principal»; en iPhone, Safari →
+  Compartir → «Agregar a inicio». Necesita conexión a internet.
 - **Ajustes** reúne Idioma, Categorías, Solicitudes, Privacidad, Mi familia e
   Historial. El engranaje muestra cuántas cosas esperan tu decisión.
 - Los textos están en `src/i18n/messages/`. Cada sección tiene `es`, `en` y
