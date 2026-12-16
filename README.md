@@ -1,7 +1,13 @@
 # FamilyFinance
 
 Aplicación web de contabilidad familiar (proyecto final de Tópicos Especiales 2).
-Documento de diseño: `../FamilyFinance_documentacion_completa.md`.
+Publicada en https://familyfinance-five.vercel.app
+
+## Documentación
+
+- [Specs](docs/specs/README.md): outcome, arquitectura (original y final), reglas de negocio, API, modelo de datos y criterios de aceptación.
+- [AI Development Log](docs/AI-DEVELOPMENT-LOG.md): agentes de IA, roles, herramientas (MCP, skills) y registro por fecha.
+- [Especificación original](docs/specs/especificacion-original.md) (4/12/2026).
 
 Todo el stack es gratuito: Next.js 16, React 19, TypeScript, Tailwind CSS 4,
 Prisma 7, PostgreSQL 17 (Docker), Zod, jose y bcryptjs.
